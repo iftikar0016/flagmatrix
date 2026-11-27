@@ -59,14 +59,17 @@ function FindingDetail({ scan, finding }: { scan: ScanState; finding: Finding })
   const base = run(finding.baselineRunId);
   const proposal = latestProposal(scan, finding.id);
   const agent = scan.agent[finding.id];
-  const explanation = proposal?.explanation || finding.summary;
+  const expl = proposal?.explanation?.trim();
+  const title = expl ? expl.match(/^(.+?[.!?])(\s|$)/)?.[1] ?? expl : finding.summary;
+  const rest = expl ? expl.slice(title.length).trim() : '';
 
   return (
     <div className="finding-main">
       <div className="stack">
         <div>
           <Pair guilty={finding.guilty} />
-          <h2 className="finding-title" style={{ marginTop: 12 }}>{explanation}</h2>
+          <h2 className="finding-title" style={{ marginTop: 12 }}>{title}</h2>
+          {rest && <p className="explain" style={{ margin: '-2px 0 14px' }}>{rest} <span className="faint small">— agent’s explanation</span></p>}
           <div className="facts">
             {Object.entries(finding.aloneOk).map(([k, ok]) => (
               <span key={k} className={`fact ${ok ? 'ok' : 'bad'}`}>{ok ? '✓' : '✕'} {k} alone {ok ? 'passes' : 'fails'}</span>
