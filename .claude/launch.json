@@ -1,6 +1,29 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "demo-shop", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev", "-w", "demo-shop"], "port": 5173, "url": "http://127.0.0.1:5173" }
+    {
+      "name": "demo-shop",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "-w",
+        "demo-shop"
+      ],
+      "port": 5173,
+      "url": "http://127.0.0.1:5173"
+    },
+    {
+      "name": "server",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "-w",
+        "server"
+      ],
+      "port": 4400,
+      "url": "http://127.0.0.1:4400"
+    }
   ]
 }

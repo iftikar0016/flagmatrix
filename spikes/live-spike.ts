@@ -1,0 +1,13 @@
+import { chromium } from 'playwright';
+import { loadEnv, discover, sampleExposure } from '../engine/src/index.js';
+loadEnv();
+const browser = await chromium.launch();
+const d = await discover(browser, 'http://127.0.0.1:5173/', ['desktop', 'mobile'], process.env.FLAGSMITH_API_KEY);
+await browser.close();
+console.log('traits', JSON.stringify(d.traits));
+for (const f of d.flags) console.log(f.name, f.kind, 'baseline=' + f.baseline, f.options.map((o) => o.id).join('|'));
+const t0 = Date.now();
+const m = await sampleExposure(d, { promo_banner: 'tall', sticky_checkout_bar: 'on' }, 'mobile');
+const x = await sampleExposure(d, { new_checkout_form: 'on', express_pay: 'one_tap' }, 'desktop');
+console.log('F1 mobile exposed', m.exposed, '/', m.sampled, m.probes.filter(p=>p.exposed).map(p=>p.identity).join(','));
+console.log('F2 desktop exposed', x.exposed, '/', x.sampled, x.probes.filter(p=>p.exposed).map(p=>p.identity).join(','), (Date.now()-t0)+'ms');
