@@ -1,0 +1,22 @@
+{
+  "name": "flagmatrix",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "engine",
+    "server",
+    "studio",
+    "demo-shop"
+  ],
+  "scripts": {
+    "seed": "tsx scripts/seed-flagsmith.ts"
+  },
+  "devDependencies": {
+    "@flagsmith/flagsmith": "^12.6.0",
+    "@types/node": "^22.20.7",
+    "playwright": "^1.65.1",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}
