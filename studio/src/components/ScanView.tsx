@@ -81,6 +81,8 @@ export function ScanView({ scan, onFindings }: { scan: ScanState; onFindings: (i
         <div className="banner-cta ok"><span>✓</span><div className="grow">No cross-flag bugs: every pair of flag values completes the journey.</div></div>
       )}
 
+      {scan.experiment && scan.experiment.metrics.length > 0 && <ExperimentCheck report={scan.experiment} />}
+
       {byPhase.map((ph) => (
         <section key={ph.key}>
           <div className="phase">
@@ -123,5 +125,34 @@ function RunCard({ run, scan, onOpen }: { run: RunResult | RunSpec; scan: ScanSt
         {failed && <div className="card-msg">{res!.newSignals[0]?.message}</div>}
       </div>
     </article>
+  );
+}
+
+function ExperimentCheck({ report }: { report: NonNullable<ScanState['experiment']> }) {
+  const bad = report.metrics.filter((m) => m.status !== 'ok');
+  return (
+    <div className="panel" style={{ marginBottom: 16 }}>
+      <div className="panel-head">
+        <h3>Experiment check</h3>
+        <span className="muted small">Do your Flagsmith metrics listen for events the app actually sends?</span>
+        <span className="spacer" />
+        <span className={`badge ${bad.length ? 'warn' : 'pass'}`}>{bad.length ? `${bad.length} metric${bad.length > 1 ? 's' : ''} will stay at 0` : 'all metrics fire'}</span>
+      </div>
+      <div className="panel-body stack" style={{ gap: 12 }}>
+        {report.metrics.map((m) => (
+          <div key={m.id} className="exp-row">
+            <span className={`badge ${m.status === 'ok' ? 'pass' : 'warn'}`}>{m.status === 'ok' ? 'fires' : 'never fires'}</span>
+            <div className="grow">
+              <div><b>{m.name}</b> <span className="muted">listens for</span> <span className="chip">{m.event}</span></div>
+              <div className="small muted" style={{ marginTop: 4 }}>
+                {m.status === 'ok'
+                  ? `Sent in ${m.firedIn} of ${report.passingRuns} passing journey runs.`
+                  : <>Not sent in any of {report.passingRuns} passing journey runs. The app sends {m.nearMisses.map((n, i) => <span key={n.event}>{i > 0 && ', '}<span className="chip">{n.event}</span> ({n.reason})</span>)}{m.nearMisses.length ? '' : 'no events'}. Event names are case-sensitive and a mismatch fails silently.</>}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

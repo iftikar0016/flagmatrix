@@ -2,9 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium, type Browser } from 'playwright';
 import { discover } from './discover.js';
+import { experimentCheck } from './experiments.js';
+import { FlagsmithAdmin } from './flagsmith-admin.js';
 import { pairwise, totalCombinations } from './pairwise.js';
 import { ensureDir, runOne, type RunContext } from './runner.js';
-import type { Combination, Discovery, FlagDef, Finding, RunResult, RunSpec, ScanConfig, ScanEvent, ScanSummary, Viewport } from './types.js';
+import type { Combination, Discovery, ExperimentReport, FlagDef, Finding, RunResult, RunSpec, ScanConfig, ScanEvent, ScanSummary, Viewport } from './types.js';
 
 export interface ScanResult {
   id: string;
@@ -13,6 +15,7 @@ export interface ScanResult {
   flags: FlagDef[];
   runs: RunResult[];
   findings: Finding[];
+  experimentReport: ExperimentReport | null;
   summary: ScanSummary;
   startedAt: string;
 }
@@ -49,6 +52,7 @@ export class Scanner {
   readonly id: string;
   readonly runs: RunResult[] = [];
   readonly findings: Finding[] = [];
+  experimentReport: ExperimentReport | null = null;
   discovery!: Discovery;
   flags!: FlagDef[];
   private browser!: Browser;
@@ -138,6 +142,18 @@ export class Scanner {
       const failures = this.runs.filter((r) => r.status === 'fail' && (r.phase === 'pairwise' || r.phase === 'single'));
       failures.sort((a, b) => diff(a.combo, base).length - diff(b.combo, base).length);
       for (const f of failures) await this.explain(f, base);
+
+      // 5. Experiment check (needs the Management API key to read metrics).
+      if (this.cfg.flagsmithApiKey) {
+        try {
+          this.status('Checking experiment metrics against the events the app sends');
+          const admin = new FlagsmithAdmin(this.cfg.flagsmithApiKey, this.cfg.flagsmithApiUrl);
+          this.experimentReport = await experimentCheck(admin, this.discovery.environmentKey, this.runs, this.cfg.journey);
+          this.emit({ type: 'experiment-check', report: this.experimentReport });
+        } catch (e: any) {
+          this.status(`Experiment check skipped: ${e.message.slice(0, 120)}`);
+        }
+      }
 
       const summary = this.summary(params, pw.length);
       this.emit({ type: 'done', summary });
@@ -243,6 +259,7 @@ export class Scanner {
       flags: this.flags,
       runs: this.runs,
       findings: this.findings,
+      experimentReport: this.experimentReport,
       summary: summary ?? this.summary(Object.fromEntries(this.flags.map((f) => [f.name, f.options.map((o) => o.id)])), 0),
       startedAt: new Date(this.started).toISOString(),
     };

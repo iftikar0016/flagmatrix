@@ -44,6 +44,14 @@ try {
     const s = result.summary;
     console.log(`\n${s.runs} runs in ${(s.durationMs / 1000).toFixed(1)} s · ${s.eventsBlocked} test events blocked (0 sent to Flagsmith) · ${s.findings} cross-flag bug${s.findings === 1 ? '' : 's'}`);
     for (const f of result.findings) console.log(c(31, `  ${f.id} [${f.viewports.join(', ')}] ${describeCombo(f.guilty)}${f.flaky ? ' (flaky)' : ''}`) + `\n     ${f.summary}`);
+    const ex = result.experimentReport;
+    if (ex) {
+      console.log(`\nExperiment metrics vs events the app sends (${ex.events.map((e) => e.name).join(', ') || 'none'}):`);
+      for (const m of ex.metrics) {
+        console.log(m.status === 'ok' ? c(32, `  ok    “${m.name}” listens for ${m.event}, sent in ${m.firedIn}/${ex.passingRuns} passing runs`)
+          : c(33, `  warn  “${m.name}” listens for ${m.event}, which the app never sends.`) + (m.nearMisses.length ? ` It sends ${m.nearMisses.map((n) => `${n.event} (${n.reason})`).join(', ')}.` : ''));
+      }
+    }
     console.log(c(90, `Report: ${path.join(outDir, 'scan.json')}`));
   }
   process.exitCode = result.findings.length ? 1 : 0;

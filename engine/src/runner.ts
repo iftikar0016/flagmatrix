@@ -56,6 +56,8 @@ export async function runOne(rc: RunContext, spec: RunSpec): Promise<RunResult> 
   const add = (s: Signal) => { if (!signals.some((x) => x.key === s.key)) signals.push(s); };
   let eventsBlocked = 0;
   let servedFlags: RunResult['servedFlags'];
+  let currentStep = -1;
+  const eventsSeen: { name: string; step: number }[] = [];
 
   await ctx.route('**/*', async (route) => {
     const req = route.request();
@@ -63,6 +65,12 @@ export async function runOne(rc: RunContext, spec: RunSpec): Promise<RunResult> 
     try { u = new URL(req.url()); } catch { return route.continue(); }
     if (isEventsCall(u)) {
       eventsBlocked++;
+      try {
+        const body = JSON.parse(req.postData() || '{}');
+        for (const ev of body.events ?? []) {
+          if (typeof ev?.event === 'string' && !ev.event.startsWith('$')) eventsSeen.push({ name: ev.event, step: currentStep });
+        }
+      } catch { /* not JSON */ }
       return route.fulfill({ status: 202, headers: CORS, contentType: 'application/json', body: '{}' });
     }
     if (!FLAGS_PATH.test(u.pathname)) return route.continue();
@@ -118,6 +126,7 @@ export async function runOne(rc: RunContext, spec: RunSpec): Promise<RunResult> 
 
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i];
+    currentStep = i;
     const label = stepLabel(step);
     try {
       if ('goto' in step) {
@@ -154,6 +163,7 @@ export async function runOne(rc: RunContext, spec: RunSpec): Promise<RunResult> 
   }
   if (failedStep === null) await snap(steps.length, 'Journey complete');
 
+  await page.waitForTimeout(50); // let a just-flushed event batch reach the route handler
   await ctx.close();
 
   const baseline = rc.baselineKeys?.[spec.viewport];
@@ -173,6 +183,7 @@ export async function runOne(rc: RunContext, spec: RunSpec): Promise<RunResult> 
     shotStep,
     durationMs: Date.now() - t0,
     eventsBlocked,
+    eventsSeen,
     servedFlags,
   };
 }

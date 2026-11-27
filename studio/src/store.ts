@@ -1,10 +1,10 @@
 import { useEffect, useReducer } from 'react';
-import type { Discovery, Finding, RunResult, RunSpec, ScanSummary, Viewport } from '../../engine/src/types';
+import type { Discovery, ExperimentReport, Finding, RunResult, RunSpec, ScanSummary, Viewport } from '../../engine/src/types';
 import type { Exposure } from '../../engine/src/live';
 import type { Proposal } from '../../server/src/fixes';
 import type { ActivityEntry, ServerEvent } from '../../server/src/session';
 
-export type { Discovery, Exposure, Finding, RunResult, RunSpec, ScanSummary, Viewport, Proposal, ActivityEntry };
+export type { ExperimentReport, Discovery, Exposure, Finding, RunResult, RunSpec, ScanSummary, Viewport, Proposal, ActivityEntry };
 
 export interface Plan { total: number; pairwise: number; singles: number; runs: number; viewports: Viewport[] }
 
@@ -18,6 +18,7 @@ export interface ScanState {
   runs: RunResult[];
   findings: Finding[];
   summary: ScanSummary | null;
+  experiment: ExperimentReport | null;
   error: string | null;
   activity: Record<string, ActivityEntry[]>;
   agent: Record<string, { state: string; model?: string; message?: string }>;
@@ -26,7 +27,7 @@ export interface ScanState {
 }
 
 const initial = (id: string): ScanState => ({
-  id, connected: false, status: [], discovery: null, plan: null, running: {}, runs: [], findings: [], summary: null, error: null,
+  id, connected: false, status: [], discovery: null, plan: null, running: {}, runs: [], findings: [], summary: null, experiment: null, error: null,
   activity: {}, agent: {}, exposure: {}, proposals: {},
 });
 
@@ -45,6 +46,7 @@ function reduce(s: ScanState, e: Action): ScanState {
     }
     case 'finding': return { ...s, findings: [...s.findings.filter((f) => f.id !== e.finding.id), e.finding] };
     case 'done': return { ...s, summary: e.summary };
+    case 'experiment-check': return { ...s, experiment: e.report };
     case 'error': return { ...s, error: e.message };
     case 'activity': {
       const list = s.activity[e.entry.findingId] ?? [];

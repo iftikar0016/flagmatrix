@@ -339,3 +339,5 @@ textarea.json { width: 100%; min-height: 220px; resize: vertical; background: va
   .kpis { flex-wrap: wrap; }
   .tabs .tab span.lbl { display: none; }
 }
+.exp-row { display: flex; gap: 12px; align-items: flex-start; font-size: 13px; }
+.exp-row .badge { margin-top: 2px; flex: none; }

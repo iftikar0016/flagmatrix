@@ -82,6 +82,8 @@ export interface RunResult extends RunSpec {
   shotStep: number | null;
   durationMs: number;
   eventsBlocked: number;
+  /** Product events the app tried to send to Flagsmith (blocked), with the journey step that fired them. */
+  eventsSeen?: { name: string; step: number }[];
   /** Flag values as the page actually received them (live runs). */
   servedFlags?: Combination;
 }
@@ -136,8 +138,26 @@ export type ScanEvent =
   | { type: 'run-start'; run: RunSpec }
   | { type: 'run-done'; run: RunResult }
   | { type: 'finding'; finding: Finding }
+  | { type: 'experiment-check'; report: ExperimentReport }
   | { type: 'done'; summary: ScanSummary }
   | { type: 'error'; message: string };
+
+export interface MetricCheck {
+  id: number;
+  name: string;
+  event: string;
+  /** Passing journey runs in which the app sent this event. */
+  firedIn: number;
+  status: 'ok' | 'never-fired';
+  /** Events the app did send that look like what the metric meant (case or naming). */
+  nearMisses: { event: string; reason: string }[];
+}
+export interface ExperimentReport {
+  metrics: MetricCheck[];
+  events: { name: string; runs: number; stepLabel: string | null }[];
+  passingRuns: number;
+  experiments: { id: number; name: string; status?: string; metricNames: string[] }[];
+}
 
 export interface ScanSummary {
   runs: number;

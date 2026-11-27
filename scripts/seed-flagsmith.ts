@@ -96,4 +96,17 @@ for (const spec of FLAGS) {
   const back = await fs.featureState(envKey, feature.id);
   console.log(`    state: enabled=${back.environment_default.enabled} value=${JSON.stringify(back.environment_default.value?.value)?.slice(0, 40)} variants=${JSON.stringify(back.environment_default.variants)} overrides=${back.segment_overrides.length}`);
 }
+// Experiment metric. Planted mismatch: the shop sends `purchase_click`, this metric listens for `checkout_completed`.
+try {
+  const metrics: any = await fs.request('GET', `environments/${envKey}/experiment-metrics/?page_size=100`);
+  const list: any[] = Array.isArray(metrics) ? metrics : metrics.results ?? [];
+  if (!list.some((m) => m.name === 'Checkout conversion')) {
+    await fs.request('POST', `environments/${envKey}/experiment-metrics/`, {
+      name: 'Checkout conversion', aggregation: 'occurrence', direction: 'up', definition: { version: 1, event: 'checkout_completed' },
+    });
+    console.log('  created metric "Checkout conversion" (event checkout_completed)');
+  } else console.log('  metric "Checkout conversion" exists');
+} catch (e: any) {
+  console.log(`  could not create the experiment metric (Experimentation may not be enabled): ${e.message.slice(0, 160)}`);
+}
 console.log('Seed done.');
