@@ -100,7 +100,7 @@ export class Scanner {
       let flags = this.discovery.flags;
       if (this.cfg.flags?.length) flags = flags.filter((f) => this.cfg.flags!.includes(f.name));
       this.flags = flags.slice(0, MAX_FLAGS);
-      this.rc = { browser: this.browser, url: this.cfg.url, journey: this.cfg.journey, discovery: { ...this.discovery, flags: this.discovery.flags }, shotsDir: this.shotsDir, baselineKeys: {} };
+      this.rc = { browser: this.browser, url: this.cfg.url, journey: this.cfg.journey, discovery: { ...this.discovery, flags: this.discovery.flags }, shotsDir: this.shotsDir, baselineKeys: {}, checks: this.cfg.checks };
 
       const base = baselineCombo(this.flags);
       const params = Object.fromEntries(this.flags.map((f) => [f.name, f.options.map((o) => o.id)]));
@@ -275,6 +275,8 @@ function summarise(run: RunResult, guilty: Combination): string {
   if (err) return `${where}, the page throws “${err.message.slice(0, 90)}”${blank ? ' and goes blank' : ''} at “${run.failedStepLabel ?? 'load'}” when ${pair}.`;
   const http = run.newSignals.find((s) => s.kind === 'http');
   if (http) return `${where}, ${http.message} when ${pair}.`;
+  const low = run.newSignals.find((s) => s.kind === 'contrast');
+  if (low) return `${where}, new low-contrast text appears when ${pair}: ${low.message}.`;
   if (run.newSignals.some((s) => s.kind === 'hscroll')) return `${where}, the page scrolls sideways when ${pair}.`;
   return `${where}, ${run.newSignals[0]?.message ?? 'the journey fails'} when ${pair}.`;
 }

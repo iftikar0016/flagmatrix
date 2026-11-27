@@ -10,11 +10,16 @@
     "demo-shop"
   ],
   "scripts": {
-    "seed": "tsx scripts/seed-flagsmith.ts"
+    "dev": "concurrently -k -n shop,server,studio -c magenta,cyan,green \"npm run dev -w demo-shop\" \"npm run start -w server\" \"npm run dev -w studio\"",
+    "seed": "tsx scripts/seed-flagsmith.ts",
+    "scan": "tsx engine/src/cli.ts scan",
+    "typecheck": "tsc -p engine && tsc -p server && tsc -p studio && tsc -p demo-shop",
+    "build": "npm run build -w studio && npm run build -w demo-shop"
   },
   "devDependencies": {
     "@flagsmith/flagsmith": "^12.6.0",
     "@types/node": "^22.20.7",
+    "concurrently": "^9.2.5",
     "playwright": "^1.65.1",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3"

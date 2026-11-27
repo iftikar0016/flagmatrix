@@ -54,17 +54,18 @@ app.post('/api/discover', wrap(async (req) => {
 app.post('/api/scans', wrap((req) => {
   const url = String(req.body.url || '').trim();
   if (!/^https?:\/\//.test(url)) throw new Error('Enter the app URL, starting with http:// or https://');
-  const journey: Journey = req.body.journey ?? DEFAULT_JOURNEY;
+  // Zero-config mode: no journey, just load the page and run the page-level checks.
+  const journey: Journey = req.body.pageOnly ? { name: 'Load the page', steps: [{ goto: '' }] } : req.body.journey ?? DEFAULT_JOURNEY;
   if (!Array.isArray(journey.steps) || !journey.steps.length) throw new Error('The journey needs at least one step');
   const id = `scan-${Date.now().toString(36)}`;
-  const s = new Session(id, url, journey, { flags: req.body.flags, viewports: req.body.viewports as Viewport[] | undefined, outRoot: OUT });
+  const s = new Session(id, url, journey, { flags: req.body.flags, viewports: req.body.viewports as Viewport[] | undefined, outRoot: OUT, contrast: req.body.contrast !== false });
   sessions.set(id, s);
   s.scanner
     .start()
     .then(async () => {
       s.done = true;
       // The agent investigates each finding on its own, then stops and waits for a person.
-      for (const f of s.scanner.findings) await investigate(s, f.id);
+      await Promise.all(s.scanner.findings.map((f) => investigate(s, f.id)));
     })
     .catch((e) => {
       s.failed = e.message;

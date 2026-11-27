@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import type { Browser, Locator, Page } from 'playwright';
 import { CORS, FLAGS_PATH, forcedResponse, isEventsCall, servedCombination } from './flags-response.js';
 import { SCAN_IDENTITY } from './discover.js';
@@ -15,12 +16,16 @@ export interface RunContext {
   shotsDir: string;
   /** Signal keys present in the baseline run for each viewport; anything else is new. */
   baselineKeys?: Partial<Record<string, Set<string>>>;
+  checks?: { contrast?: boolean };
 }
+
+let axeSource: string | null = null;
+const loadAxe = () => (axeSource ??= fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8'));
 
 const STEP_TIMEOUT = 4000;
 
 export function stepLabel(step: JourneyStep): string {
-  if ('goto' in step) return `Open ${step.goto}`;
+  if ('goto' in step) return step.goto ? `Open ${step.goto}` : 'Open the page';
   if ('click' in step) return `Click “${targetText(step.click)}”`;
   if ('fill' in step) return `Fill ${targetText(step.fill)}`;
   return `See “${step.expect}”`;
@@ -117,6 +122,30 @@ export async function runOne(rc: RunContext, spec: RunSpec): Promise<RunResult> 
       if (i >= 0) shots.splice(i, 1);
       shots.push({ step, label, file });
     } catch { /* page may be gone */ }
+    if (rc.checks?.contrast) await contrast();
+  };
+
+  // axe-core color-contrast, once per distinct page in this run
+  const checkedUrls = new Set<string>();
+  const contrast = async () => {
+    const url = page.url();
+    if (checkedUrls.has(url)) return;
+    checkedUrls.add(url);
+    try {
+      if (!(await page.evaluate(() => 'axe' in window))) await page.addScriptTag({ content: loadAxe() });
+      const nodes = await page.evaluate(async () => {
+        const r = await (window as any).axe.run(document, { runOnly: { type: 'rule', values: ['color-contrast'] }, resultTypes: ['violations'] });
+        return (r.violations[0]?.nodes ?? []).map((n: any) => ({
+          target: String(n.target?.[0] ?? ''),
+          text: (document.querySelector(n.target?.[0])?.textContent ?? '').trim().slice(0, 50),
+          ratio: n.any?.[0]?.data?.contrastRatio, expected: n.any?.[0]?.data?.expectedContrastRatio,
+        }));
+      });
+      const where = new URL(url).hash || new URL(url).pathname;
+      for (const n of nodes) {
+        add({ key: `contrast:${where}:${n.target}`, kind: 'contrast', message: `Low contrast on “${n.text || n.target}” (${n.ratio}:1, needs ${n.expected}) on ${where}` });
+      }
+    } catch { /* page navigated away */ }
   };
 
   let failedStep: number | null = null;
@@ -167,7 +196,7 @@ export async function runOne(rc: RunContext, spec: RunSpec): Promise<RunResult> 
   await ctx.close();
 
   const baseline = rc.baselineKeys?.[spec.viewport];
-  const newSignals = baseline ? signals.filter((s) => !baseline.has(s.key)) : signals.filter((s) => s.kind !== 'http' && s.kind !== 'hscroll');
+  const newSignals = baseline ? signals.filter((s) => !baseline.has(s.key)) : signals.filter((s) => s.kind !== 'http' && s.kind !== 'hscroll' && s.kind !== 'contrast');
   const shotStep = failedStep ?? lastDecisive;
   const shot = shots.find((s) => s.step === shotStep)?.file ?? shots[shots.length - 1]?.file ?? null;
   return {

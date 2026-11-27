@@ -120,11 +120,7 @@ export default function App({ flags }: { flags: ShopFlags }) {
             <div className="muted small">Total</div>
             <div className="sticky-total">{money(total)}</div>
           </div>
-          {route === 'cart' ? (
-            <button className="btn btn-primary" disabled={count === 0} onClick={() => go('details')}>Checkout</button>
-          ) : (
-            <button className="btn btn-primary" onClick={pay}>Pay now <span className="btn-amount">{money(total)}</span></button>
-          )}
+          <button className="btn btn-primary" onClick={pay}>Pay now <span className="btn-amount">{money(total)}</span></button>
         </div>
       )}
       <footer className="foot">Pebble Goods is a demo shop for FlagMatrix. Nothing here is for sale.</footer>

@@ -130,6 +130,7 @@ nav a:hover { color: var(--ink); }
 .qty { display: flex; align-items: center; gap: 10px; }
 .qty button { width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
 .ship-bar { background: var(--accent-soft); border-radius: 10px; padding: 12px 14px; margin-bottom: 8px; }
+.ship-bar .muted { color: color-mix(in srgb, var(--ink) 72%, var(--accent)); }
 .ship-track { height: 6px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 18%, transparent); margin: 8px 0 6px; overflow: hidden; }
 .ship-track div { height: 100%; background: var(--accent); border-radius: 99px; }
 

@@ -19,6 +19,8 @@ export function Start({ onStarted }: { onStarted: (id: string) => void }) {
   const [flags, setFlags] = useState<FlagInfo[] | null>(null);
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [viewports, setViewports] = useState({ desktop: true, mobile: true });
+  const [pageOnly, setPageOnly] = useState(false);
+  const [contrast, setContrast] = useState(true);
   const [busy, setBusy] = useState<'scan' | 'detect' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,11 +45,11 @@ export function Start({ onStarted }: { onStarted: (id: string) => void }) {
   };
 
   const scan = async () => {
-    if (!journey) return setError('The journey is not valid JSON.');
+    if (!journey && !pageOnly) return setError('The journey is not valid JSON.');
     setBusy('scan'); setError(null);
     try {
       const vps = Object.entries(viewports).filter(([, v]) => v).map(([k]) => k);
-      const body: any = { url, journey, viewports: vps };
+      const body: any = { url, journey, viewports: vps, pageOnly, contrast };
       if (flags) body.flags = flags.map((f) => f.name).filter((n) => !excluded.has(n));
       const { id } = await api<{ id: string }>('/scans', body);
       onStarted(id);
@@ -73,10 +75,13 @@ export function Start({ onStarted }: { onStarted: (id: string) => void }) {
       <div className="opts">
         <details className="opt">
           <summary>
-            Journey <span className="chip">{journey ? `${journey.name ?? 'journey'} · ${journey.steps?.length ?? 0} steps` : 'invalid JSON'}</span>
+            Journey <span className="chip">{pageOnly ? 'none: page checks only' : journey ? `${journey.name ?? 'journey'} · ${journey.steps?.length ?? 0} steps` : 'invalid JSON'}</span>
             <span className="chev">›</span>
           </summary>
           <div className="opt-body">
+            <div className="flag-pick" style={{ marginBottom: 10 }}>
+              <label><input type="checkbox" checked={pageOnly} onChange={() => setPageOnly((v) => !v)} />No journey: just load the page and run the page checks</label>
+            </div>
             <p className="muted small" style={{ marginTop: 0 }}>The journey is the test. A combination passes only if every step completes, exactly as it does with today's flags.</p>
             {journey?.steps && (
               <ol className="steps-list" style={{ marginBottom: 12 }}>
@@ -114,6 +119,10 @@ export function Start({ onStarted }: { onStarted: (id: string) => void }) {
                   {v === 'desktop' ? 'Desktop 1440×900' : 'Mobile 390×844'}
                 </label>
               ))}
+              <label title="axe-core color-contrast; only violations that the baseline does not have">
+                <input type="checkbox" checked={contrast} onChange={() => setContrast((v) => !v)} />
+                Contrast check (axe-core)
+              </label>
             </div>
             <p className="muted small" style={{ marginBottom: 0 }}>Up to 8 flags. Pairwise coverage tests every pair of flag values; bugs that need three flags at once can slip through.</p>
           </div>

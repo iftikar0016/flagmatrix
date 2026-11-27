@@ -33,11 +33,11 @@ export class Session {
   readonly createdAt = new Date().toISOString();
   readonly outDir: string;
 
-  constructor(readonly id: string, readonly url: string, readonly journey: Journey, opts: { flags?: string[]; viewports?: Viewport[]; outRoot: string }) {
+  constructor(readonly id: string, readonly url: string, readonly journey: Journey, opts: { flags?: string[]; viewports?: Viewport[]; outRoot: string; contrast?: boolean }) {
     this.outDir = path.join(opts.outRoot, id);
     this.scanner = new Scanner(
       {
-        url, journey, flags: opts.flags, viewports: opts.viewports, concurrency: 4,
+        url, journey, flags: opts.flags, viewports: opts.viewports, concurrency: 4, checks: { contrast: opts.contrast ?? true },
         outDir: this.outDir,
         flagsmithApiKey: process.env.FLAGSMITH_API_KEY || undefined,
         flagsmithApiUrl: process.env.FLAGSMITH_API_URL || undefined,

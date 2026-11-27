@@ -22,7 +22,11 @@ Every flag gets tested before it ships, but nobody tests flag A together with fl
 6. **Investigate (agent).** For each finding the agent reads the evidence, reads the flags' configuration in Flagsmith, checks which real users get the pair right now, re-runs the app with its candidate fix, and proposes one change.
 7. **Approve, apply, re-check, undo.** A person sees the exact diff and approves it. FlagMatrix writes it, then asks live Flagsmith again (retrying while the change propagates) and runs the journey as the previously affected users, with no mocking. Undo restores the previous state.
 
-A run fails when, compared with the baseline, a journey step cannot complete (FlagMatrix reports which element covered the click target), the page throws or goes blank, a request returns 4xx/5xx, or the page scrolls sideways.
+A run fails when, compared with the baseline, a journey step cannot complete (FlagMatrix reports which element covered the click target), the page throws or goes blank, a request returns 4xx/5xx, the page scrolls sideways, or (optional) axe-core finds low-contrast text that the baseline did not have.
+
+### Experiment check
+
+FlagMatrix already sees every event the app tries to send to Flagsmith, because it blocks them. After the scan it reads the environment's experiment metrics (Management API `environments/{key}/experiment-metrics/`) and flags any metric whose event never fires in a passing journey. In the demo, the "Checkout conversion" metric listens for `checkout_completed`, but the shop sends `purchase_click` when you pay: event names are case-sensitive and the mismatch fails silently, so the experiment would read zero conversions forever.
 
 ## How Flagsmith is used
 
@@ -39,7 +43,8 @@ Flagsmith is the runtime of the whole tool, not an integration on the side:
 | Who is affected right now | Flags API `POST /api/v1/identities/` for 20 fixed probe identities per screen size, with the traits the app sends | [engine/src/live.ts](engine/src/live.ts) |
 | The approved write, and Undo | Management API `PUT /api/__future__/environments/{env}/features/{id}/`: environment default, variant weights and segment overrides in one document, compatible with v2 feature versioning | [server/src/apply.ts](server/src/apply.ts) |
 | Live re-check | The app runs with real flags from Flagsmith as the previously affected identities | [server/src/apply.ts](server/src/apply.ts) |
-| Demo setup | Management API creates the flags, variants and segments | [scripts/seed-flagsmith.ts](scripts/seed-flagsmith.ts) |
+| Experiment metric check | Management API `experiment-metrics/` and `experiments/`, compared with the SDK's blocked `trackEvent` payloads | [engine/src/experiments.ts](engine/src/experiments.ts) |
+| Demo setup | Management API creates the flags, variants, segments and an experiment metric | [scripts/seed-flagsmith.ts](scripts/seed-flagsmith.ts) |
 
 ## Where the agent stops
 
@@ -71,6 +76,8 @@ Every tool call is shown in the Studio's activity log with its source (Flagsmith
 
 Most combinations pass; the Studio shows all of them.
 
+3. **Experiment metric:** the seeded metric "Checkout conversion" listens for `checkout_completed`; the shop sends `purchase_click`.
+
 ## Setup
 
 Requirements: Node 20+, a free Flagsmith account, and (optional) an OpenAI-compatible model API key with tool calling. Groq is the default.
@@ -97,23 +104,23 @@ Create the demo flags, variants and segments in your environment:
 npm run seed
 ```
 
-Run everything (three terminals):
+Run everything with one command:
 
 ```bash
-npm run dev -w demo-shop   # the target app on http://127.0.0.1:5173
-npm run dev -w server      # API + agent on http://127.0.0.1:4400
-npm run dev -w studio      # the UI on http://127.0.0.1:5180
+npm run dev
 ```
+
+This starts the demo shop on http://127.0.0.1:5173, the server (API + agent) on http://127.0.0.1:4400 and the Studio on http://127.0.0.1:5180.
 
 Open http://127.0.0.1:5180, keep the prefilled URL, press **Scan**. A scan takes about a minute; each agent investigation one to three minutes depending on the model.
 
 ### Command line (CI)
 
 ```bash
-npx tsx engine/src/cli.ts scan --url http://127.0.0.1:5173/ --flow journeys/demo-shop.json
+npm run scan -- --url http://127.0.0.1:5173/ --flow journeys/demo-shop.json
 ```
 
-Prints every run, the isolated pairs, and exits **1** when a cross-flag bug is found (2 on errors), so it can gate a pipeline. `--json` prints a machine-readable report; `--viewports mobile` and `--flags a,b,c` narrow the scan. Without `--flow` it only loads the page and runs the page-level checks.
+Prints every run, the isolated pairs, and exits **1** when a cross-flag bug is found (2 on errors), so it can gate a pipeline. `--json` prints a machine-readable report; `--viewports mobile` and `--flags a,b,c` narrow the scan; `--contrast` adds the contrast check. Without `--flow` it only loads the page and runs the page-level checks (zero-config mode, also a checkbox on the Studio's start screen).
 
 ### Journeys
 

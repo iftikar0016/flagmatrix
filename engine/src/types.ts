@@ -42,7 +42,7 @@ export interface StepShot { step: number; label: string; file: string }
 export interface Signal {
   /** Stable key used to compare with the baseline, e.g. "step:5", "pageerror:Cannot read…", "http:404:/api/x", "hscroll", "blank". */
   key: string;
-  kind: 'step' | 'pageerror' | 'http' | 'hscroll' | 'blank';
+  kind: 'step' | 'pageerror' | 'http' | 'hscroll' | 'blank' | 'contrast';
   message: string;
 }
 
@@ -117,6 +117,8 @@ export interface ScanConfig {
   outDir: string;
   flagsmithApiKey?: string;
   flagsmithApiUrl?: string;
+  /** Extra checks. contrast: axe-core color-contrast, reporting only violations new compared with the baseline. */
+  checks?: { contrast?: boolean };
 }
 
 export interface Discovery {

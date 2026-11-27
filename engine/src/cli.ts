@@ -13,7 +13,7 @@ loadEnv();
 const args = process.argv.slice(2);
 const opt = (name: string) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
 if (args[0] !== 'scan' || !opt('url')) {
-  console.log('Usage: flagmatrix scan --url <app url> [--flow journey.json] [--out dir] [--viewports desktop,mobile] [--flags f1,f2] [--json]');
+  console.log('Usage: flagmatrix scan --url <app url> [--flow journey.json] [--out dir] [--viewports desktop,mobile] [--flags f1,f2] [--contrast] [--json]');
   process.exit(2);
 }
 const flow = opt('flow');
@@ -27,6 +27,7 @@ const scanner = new Scanner({
   viewports: opt('viewports')?.split(',') as Viewport[] | undefined,
   flags: opt('flags')?.split(','),
   concurrency: Number(opt('concurrency') ?? 4),
+  checks: { contrast: args.includes('--contrast') },
   flagsmithApiKey: process.env.FLAGSMITH_API_KEY || undefined,
   flagsmithApiUrl: process.env.FLAGSMITH_API_URL || undefined,
 }, (e) => {
