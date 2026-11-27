@@ -217,6 +217,7 @@ export class Scanner {
       const other = this.runs.find((r) => r.viewport === v && r.status === 'fail' && contains(r.combo, guilty) && signature(r) === sig);
       if (other) finding.viewports.push(v);
     }
+    if (finding.viewports.length > 1) finding.summary = finding.summary.replace(/^On (mobile|desktop)/, 'On desktop and mobile');
     this.findings.push(finding);
     this.emit({ type: 'finding', finding });
   }

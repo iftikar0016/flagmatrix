@@ -25,7 +25,11 @@ export function stepLabel(step: JourneyStep): string {
   if ('fill' in step) return `Fill ${targetText(step.fill)}`;
   return `See “${step.expect}”`;
 }
-const targetText = (t: Target) => (typeof t === 'string' ? t : t.name ?? t.text ?? t.label ?? t.selector ?? '?');
+const targetText = (t: Target) => {
+  if (typeof t === 'string') return t;
+  const named = t.selector?.match(/\[name=["']?([\w-]+)["']?\]/);
+  return t.name ?? t.text ?? t.label ?? (named ? `the ${named[1]} field` : t.selector) ?? '?';
+};
 
 function locate(page: Page, t: Target): Locator {
   if (typeof t !== 'string') {
@@ -95,7 +99,9 @@ export async function runOne(rc: RunContext, spec: RunSpec): Promise<RunResult> 
   });
 
   const shots: StepShot[] = [];
+  let lastShotUrl = '';
   const snap = async (step: number, label: string) => {
+    lastShotUrl = page.url();
     const file = `${spec.id}-${step}.jpg`;
     try {
       await page.screenshot({ path: path.join(rc.shotsDir, file), type: 'jpeg', quality: 72, timeout: 5000 });
@@ -130,6 +136,7 @@ export async function runOne(rc: RunContext, spec: RunSpec): Promise<RunResult> 
           throw e;
         }
       } else if ('fill' in step) {
+        if (page.url() !== lastShotUrl) { await page.waitForTimeout(100); await snap(i, label); lastDecisive = i; }
         await locate(page, step.fill).fill(step.value, { timeout: STEP_TIMEOUT });
       } else if ('expect' in step) {
         await page.getByText(step.expect).filter({ visible: true }).first().waitFor({ state: 'visible', timeout: STEP_TIMEOUT + 1000 });
@@ -204,14 +211,15 @@ async function findBlocker(page: Page, loc: Locator, target: string): Promise<Bl
         if (pos === 'fixed' || pos === 'sticky' || pos === 'absolute') top = p;
       }
       const r = top.getBoundingClientRect();
+      const label = top.getAttribute('aria-label');
       const desc =
-        top.getAttribute('aria-label') ||
+        label ||
         top.getAttribute('data-testid') ||
         (top.id ? `#${top.id}` : '') ||
         `${top.tagName.toLowerCase()}${top.classList.length ? '.' + [...top.classList].join('.') : ''}`;
       const lines = (top.innerText || '').split(/\r?\n/).map((s) => s.trim());
       const text = (lines.find((s) => /[a-z]{3}/i.test(s)) || '').slice(0, 60);
-      return { desc, box: { x: r.x, y: r.y, width: r.width, height: r.height }, text };
+      return { desc, box: { x: r.x, y: r.y, width: r.width, height: r.height }, text: label ? '' : text };
     }, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
     .catch(() => null);
   const targetBox: Box = { x: box.x, y: box.y, width: box.width, height: box.height };

@@ -21,6 +21,7 @@ Rules:
 - Allowed fixes: turn_off one flag in this environment; set_variant to serve one value of a multivariate flag to everyone; or segment_override for an existing segment.
 - Only propose segment_override if the app identifies users AND sends a trait the segment matches (check get_app_traits). Segments match identity traits, not screen size, and never reach anonymous users.
 - Prefer the targeted fix: if the bug is limited to one kind of user (e.g. mobile) and a matching segment exists, override only for that segment. If one of the two values is an experiment arm or newer rollout, change that one rather than a long-standing feature.
+- Call check_live_exposure once to learn who is affected right now.
 - Before proposing, use rerun_combination to check that the values your fix would produce actually pass for the affected viewport.
 - Be concise. Work in at most 8 tool calls. Then call propose_fix with a plain-language explanation a product manager understands (what breaks, for whom, why) and a one-sentence rationale for the chosen fix.`;
 
@@ -179,8 +180,17 @@ async function llmInvestigate(s: Session, finding: Finding, log: (e: Omit<Activi
   for (let turn = 0; turn < 14; turn++) {
     let res: OpenAI.Chat.Completions.ChatCompletion;
     try {
-      res = await client.chat.completions.create({ model, messages, tools, tool_choice: 'auto', temperature: 0.2, max_tokens: 2048 });
+      res = await client.chat.completions.create({
+        model, messages, tools, tool_choice: 'auto', temperature: 0.2, max_tokens: 2048,
+        ...(/gpt-oss|qwen3/.test(model) ? { reasoning_effort: 'low' as const } : {}),
+      });
     } catch (e: any) {
+      // Groq validates tool arguments server-side and rejects the whole turn; tell the model and let it retry.
+      if (/tool call validation|tool_use_failed|failed to call a function/i.test(String(e.message))) {
+        log({ kind: 'note', source: 'model', summary: `Model sent invalid tool arguments; asking it to retry (${String(e.message).slice(0, 140)})` });
+        messages.push({ role: 'user', content: `Your last tool call was rejected: ${String(e.message).slice(0, 400)}. Retry with arguments that match the tool schema exactly (ids such as project_pk and feature ids are integers, not strings).` });
+        continue;
+      }
       const next = models[models.indexOf(model) + 1];
       if (next && turn === 0) {
         log({ kind: 'note', source: 'model', summary: `${model} unavailable (${String(e.message).slice(0, 120)}). Switching to ${next}.` });

@@ -50,6 +50,12 @@ export async function createProposal(s: Session, findingId: string, req: FixRequ
   const finding = s.finding(findingId);
   const ctx = await buildContext(s);
   const { def, before, after } = await buildChange(ctx, req);
+  if (!s.exposure.get(finding.id)) {
+    // The person should see who is affected before approving, even if the agent did not ask.
+    const t0 = Date.now();
+    const { exposure } = await checkLive(s, finding, 'before', true);
+    s.activity({ findingId, kind: 'tool', source: 'flagsmith-api', tool: 'check_live_exposure', summary: exposure.map((e) => `${e.exposed} of ${e.sampled} sample ${e.viewport} users get this combination right now`).join('; '), ms: Date.now() - t0 });
+  }
   const existing = [...s.proposals.values()].find((p) => p.findingId === findingId && p.status === 'proposed');
   if (existing) existing.status = 'dismissed';
   const p: Proposal = {
