@@ -12,7 +12,7 @@ loadEnv();
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../..');
 const OUT = path.join(root, 'runs', 'studio');
-const PORT = Number(process.env.PORT || 4400);
+const PORT = Number(process.env.FLAGMATRIX_PORT || 4400);
 const DEFAULT_JOURNEY: Journey = JSON.parse(fs.readFileSync(path.join(root, 'journeys/demo-shop.json'), 'utf8'));
 
 const sessions = new Map<string, Session>();
@@ -35,7 +35,7 @@ const wrap = (fn: (req: express.Request, res: express.Response) => Promise<unkno
 
 app.get('/api/health', wrap(() => ({
   flagsmithAdmin: !!process.env.FLAGSMITH_API_KEY,
-  llm: { configured: !!process.env.LLM_API_KEY, model: process.env.LLM_MODEL || 'openai/gpt-oss-120b', baseUrl: process.env.LLM_BASE_URL || 'https://api.groq.com/openai/v1' },
+  llm: { configured: !!process.env.LLM_API_KEY, model: process.env.LLM_MODEL || 'openai/gpt-oss-120b', fallback: process.env.LLM_FALLBACK_MODEL || 'openai/gpt-oss-120b', baseUrl: process.env.LLM_BASE_URL || 'https://api.groq.com/openai/v1' },
   defaultUrl: process.env.DEMO_SHOP_URL || 'http://127.0.0.1:5173/',
   defaultJourney: DEFAULT_JOURNEY,
 })));

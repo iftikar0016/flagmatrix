@@ -2,6 +2,16 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "flagmatrix",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "port": 5180,
+      "url": "http://127.0.0.1:5180"
+    },
+    {
       "name": "demo-shop",
       "runtimeExecutable": "npm",
       "runtimeArgs": [

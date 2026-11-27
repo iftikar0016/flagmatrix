@@ -1,0 +1,10 @@
+import { chromium } from 'playwright';
+const out = process.argv[2];
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+await page.goto('http://127.0.0.1:5180/');
+await page.evaluate(() => localStorage.setItem('fm-theme', 'light'));
+await page.reload();
+await page.waitForTimeout(1500);
+await page.screenshot({ path: `${out}/light-start.png` });
+await browser.close();
