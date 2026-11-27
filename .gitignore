@@ -1,0 +1,23 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# deps / build
+node_modules/
+dist/
+build/
+.vite/
+*.tsbuildinfo
+
+# runtime output
+runs/
+.scan-data/
+test-results/
+playwright-report/
+
+# os / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
