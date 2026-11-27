@@ -1,0 +1,16 @@
+{
+  "name": "Buy a mug",
+  "steps": [
+    { "goto": "/" },
+    { "click": "Add Stoneware Mug to cart" },
+    { "click": { "role": "link", "name": "Cart" } },
+    { "click": { "role": "button", "name": "Checkout" } },
+    { "fill": { "selector": "input[name=name]" }, "value": "Ada Lovelace" },
+    { "fill": { "selector": "input[name=email]" }, "value": "ada@example.com" },
+    { "fill": { "selector": "input[name=address]" }, "value": "12 Analytical Way" },
+    { "fill": { "selector": "input[name=city]" }, "value": "London" },
+    { "click": { "role": "button", "name": "Continue to payment" } },
+    { "click": { "role": "button", "name": "Pay now" } },
+    { "expect": "Order confirmed" }
+  ]
+}
