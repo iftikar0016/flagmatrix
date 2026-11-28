@@ -46,7 +46,7 @@ export async function checkLive(s: Session, finding: Finding, when: 'before' | '
   return { exposure, runIds };
 }
 
-export async function createProposal(s: Session, findingId: string, req: FixRequest, explanation: string, rationale: string): Promise<Proposal> {
+export async function createProposal(s: Session, findingId: string, req: FixRequest, explanation: string, rationale: string, proposedBy: Proposal['proposedBy']): Promise<Proposal> {
   const finding = s.finding(findingId);
   const ctx = await buildContext(s);
   const { def, before, after } = await buildChange(ctx, req);
@@ -64,6 +64,7 @@ export async function createProposal(s: Session, findingId: string, req: FixRequ
     findingId,
     createdAt: new Date().toISOString(),
     request: req,
+    proposedBy,
     title: titleFor(req),
     explanation,
     rationale,

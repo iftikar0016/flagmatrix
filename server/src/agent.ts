@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { describeCombo, type Finding, type RunResult, type Viewport } from '@flagmatrix/engine';
+import { describeCombo, FlagsmithAdminError, type Finding, type RunResult, type Viewport } from '@flagmatrix/engine';
 import { buildContext, checkLive, createProposal } from './apply.js';
 import { describeState, type FixRequest } from './fixes.js';
 import { FlagsmithMcp } from './mcp.js';
@@ -52,23 +52,55 @@ export async function investigate(s: Session, findingId: string) {
   s.agentBusy.add(findingId);
   const finding = s.finding(findingId);
   const log = (e: Omit<ActivityEntry, 'at' | 'findingId'>) => s.activity({ findingId, ...e });
-  s.push({ type: 'agent-state', findingId, state: 'running' });
+  s.push({ type: 'agent-state', findingId, state: 'running', mode: 'model' });
   try {
+    let reason: string;
     if (process.env.ANTHROPIC_API_KEY) {
       try {
         await llmInvestigate(s, finding, log);
         return;
-      } catch (e: any) {
-        log({ kind: 'error', source: 'model', summary: `Model run failed (${e.message.slice(0, 160)}). Falling back to built-in rules.` });
+      } catch (e) {
+        reason = describeError(e);
+        console.error(`[agent ${findingId}] model run failed:`, e); // raw details stay in the server console
+        log({ kind: 'error', source: 'model', summary: `Model unavailable: ${reason}. Using built-in rules instead.` });
       }
-    } else log({ kind: 'note', source: 'rules', summary: 'No LLM_API_KEY set: investigating with built-in rules.' });
-    await rulesInvestigate(s, finding, log);
-  } catch (e: any) {
-    log({ kind: 'error', summary: e.message });
-    s.push({ type: 'agent-state', findingId, state: 'failed', message: e.message });
+    } else {
+      reason = 'no ANTHROPIC_API_KEY set';
+      log({ kind: 'note', source: 'rules', summary: 'No ANTHROPIC_API_KEY set: investigating with built-in rules.' });
+    }
+    s.push({ type: 'agent-state', findingId, state: 'running', mode: 'rules', reason, model: 'built-in rules' });
+    await rulesInvestigate(s, finding, log, reason);
+  } catch (e) {
+    const reason = describeError(e);
+    console.error(`[agent ${findingId}] investigation failed:`, e);
+    log({ kind: 'error', summary: `Investigation stopped: ${reason}.` });
+    s.push({ type: 'agent-state', findingId, state: 'failed', message: `Investigation stopped: ${reason}.` });
   } finally {
     s.agentBusy.delete(findingId);
   }
+}
+
+class RefusalError extends Error {}
+
+/**
+ * A short, safe description of an error for the activity log, which is shown on screen and in the demo video.
+ * Raw provider messages can carry account or organisation IDs, so they only ever go to the server console.
+ */
+export function describeError(e: unknown): string {
+  if (e instanceof RefusalError) return 'the model declined this request';
+  if (e instanceof Anthropic.AuthenticationError) return 'authentication failed (check ANTHROPIC_API_KEY)';
+  if (e instanceof Anthropic.PermissionDeniedError) return 'the API key lacks permission for this model';
+  if (e instanceof Anthropic.RateLimitError) return 'rate limited';
+  if (e instanceof Anthropic.NotFoundError) return 'model unavailable (check ANTHROPIC_MODEL)';
+  if (e instanceof Anthropic.BadRequestError) return 'the API rejected the request';
+  if (e instanceof Anthropic.APIConnectionError) return 'network error';
+  if (e instanceof Anthropic.InternalServerError) return 'the API had a server error';
+  if (e instanceof Anthropic.APIError) return `API error${e.status ? ` ${e.status}` : ''}`;
+  const msg = e instanceof Error ? e.message : String(e);
+  if (/\b(401|403)\b|unauthori[sz]ed|forbidden/i.test(msg)) return 'authentication failed';
+  if (/fetch failed|ECONN|ENOTFOUND|ETIMEDOUT|network|socket/i.test(msg)) return 'network error';
+  if (/turn limit/i.test(msg)) return 'the model did not reach a proposal in time';
+  return 'unexpected error (details in the server console)';
 }
 
 /** Shared tool implementations (used by the model and by the rules fallback). */
@@ -141,7 +173,8 @@ function shortResult(x: unknown): string {
 }
 
 async function llmInvestigate(s: Session, finding: Finding, log: (e: Omit<ActivityEntry, 'at' | 'findingId'>) => void) {
-  const client = new Anthropic(); // reads ANTHROPIC_API_KEY
+  // Reads ANTHROPIC_API_KEY. SDK defaults kept on purpose: 2 retries with backoff on 408/409/429/5xx and connection errors.
+  const client = new Anthropic();
   const model = agentModel();
   let mcp: FlagsmithMcp | null = null;
   if (process.env.FLAGSMITH_API_KEY) {
@@ -150,7 +183,8 @@ async function llmInvestigate(s: Session, finding: Finding, log: (e: Omit<Activi
       await mcp.connect();
       log({ kind: 'note', source: 'flagsmith-mcp', summary: `Connected to the Flagsmith MCP server: ${mcp.tools.length} read-only tools available to the agent` });
     } catch (e: any) {
-      log({ kind: 'note', source: 'flagsmith-mcp', summary: `Flagsmith MCP unavailable (${e.message.slice(0, 100)}); using the Management API for reads` });
+      console.error('[agent] Flagsmith MCP connect failed:', e);
+      log({ kind: 'note', source: 'flagsmith-mcp', summary: `Flagsmith MCP unavailable (${describeError(e)}); using the Management API for reads` });
       mcp = null;
     }
   }
@@ -170,7 +204,7 @@ async function llmInvestigate(s: Session, finding: Finding, log: (e: Omit<Activi
   const fallback = /^claude-(sonnet-5-5|opus-5|fable)/.test(model);
 
   log({ kind: 'model', source: 'model', summary: `Investigating with ${model}` });
-  s.push({ type: 'agent-state', findingId: finding.id, state: 'running', model });
+  s.push({ type: 'agent-state', findingId: finding.id, state: 'running', model, mode: 'model' });
   for (let turn = 0; turn < 14; turn++) {
     const res = await client.beta.messages.create({
       model,
@@ -183,7 +217,7 @@ async function llmInvestigate(s: Session, finding: Finding, log: (e: Omit<Activi
       cache_control: { type: 'ephemeral' }, // tools + system + earlier turns repeat every turn
       ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
     });
-    if (res.stop_reason === 'refusal') throw new Error(`The model declined (${res.stop_details?.category ?? 'no category'})`);
+    if (res.stop_reason === 'refusal') throw new RefusalError(`refusal: ${res.stop_details?.category ?? 'no category'}`);
     // Thinking blocks must go back unchanged, so append the whole content.
     messages.push({ role: 'assistant', content: res.content });
 
@@ -206,9 +240,9 @@ async function llmInvestigate(s: Session, finding: Finding, log: (e: Omit<Activi
       if (name === 'propose_fix') {
         try {
           const req = toRequest(args);
-          const p = await createProposal(s, finding.id, req, String(args.explanation ?? ''), String(args.rationale ?? ''));
+          const p = await createProposal(s, finding.id, req, String(args.explanation ?? ''), String(args.rationale ?? ''), { kind: 'model', model });
           log({ kind: 'proposal', source: 'model', tool: name, args, summary: `Proposed: ${p.title}. Waiting for a person to approve.` });
-          s.push({ type: 'agent-state', findingId: finding.id, state: 'proposed', model });
+          s.push({ type: 'agent-state', findingId: finding.id, state: 'proposed', model, mode: 'model' });
           return; // the agent stops here; only a person's Approve can change Flagsmith
         } catch (e: any) {
           log({ kind: 'error', source: 'flagmatrix', tool: name, args, summary: `Rejected by FlagMatrix: ${e.message}` });
@@ -219,14 +253,20 @@ async function llmInvestigate(s: Session, finding: Finding, log: (e: Omit<Activi
       const t0 = Date.now();
       let result: unknown;
       let isError = false;
+      let safeError = '';
       try {
         if (!impl[name]) throw new Error(`Unknown tool ${name}`);
         result = await impl[name](args);
       } catch (e: any) {
-        result = { error: e.message };
+        console.error(`[agent] tool ${name} failed:`, e);
+        result = { error: String(e?.message ?? e).slice(0, 600) }; // the model needs the detail to correct its call
         isError = true;
+        // The on-screen log gets a safe summary: provider responses (Flagsmith API / MCP) are never shown raw.
+        safeError = e instanceof FlagsmithAdminError ? `Flagsmith API returned ${e.status}`
+          : name.startsWith('flagsmith_') ? `Flagsmith MCP error: ${describeError(e)}`
+          : String(e?.message ?? e).slice(0, 160); // FlagMatrix's own messages
       }
-      log({ kind: 'tool', source: sourceOf(name), tool: name, args, summary: shortResult(result), ms: Date.now() - t0 });
+      log({ kind: isError ? 'error' : 'tool', source: sourceOf(name), tool: name, args, summary: isError ? `Tool failed: ${safeError}` : shortResult(result), ms: Date.now() - t0 });
       results.push({ type: 'tool_result', tool_use_id: c.id, content: JSON.stringify(result).slice(0, 6000), is_error: isError });
     }
     messages.push({ role: 'user', content: results });
@@ -248,7 +288,7 @@ function toRequest(a: any): FixRequest {
 }
 
 /** Deterministic fallback with the same tools and the same stop-and-ask boundary. */
-async function rulesInvestigate(s: Session, finding: Finding, log: (e: Omit<ActivityEntry, 'at' | 'findingId'>) => void) {
+async function rulesInvestigate(s: Session, finding: Finding, log: (e: Omit<ActivityEntry, 'at' | 'findingId'>) => void, reason: string) {
   const { impl } = makeTools(s, finding, null);
   const call = async (name: string, args: any = {}) => {
     const t0 = Date.now();
@@ -283,7 +323,7 @@ async function rulesInvestigate(s: Session, finding: Finding, log: (e: Omit<Acti
   const rationale = req.kind === 'segment_override'
     ? `Only ${seg!.name} are affected, so serve ${control} to that segment and leave ${value} running for everyone else${other ? ` and ${other[0]} untouched` : ''}.`
     : `${flag}=${value} is the experimental value, so take it out of rotation rather than turning off ${other?.[0] ?? 'the other flag'}.`;
-  const p = await createProposal(s, finding.id, req, explanation, rationale);
-  log({ kind: 'proposal', source: 'rules', tool: 'propose_fix', args: req, summary: `Proposed: ${p.title}. Waiting for a person to approve.` });
-  s.push({ type: 'agent-state', findingId: finding.id, state: 'proposed', model: 'built-in rules' });
+  const p = await createProposal(s, finding.id, req, explanation, rationale, { kind: 'rules', reason });
+  log({ kind: 'proposal', source: 'rules', tool: 'propose_fix', args: req, summary: `Proposed by built-in rules: ${p.title}. Waiting for a person to approve.` });
+  s.push({ type: 'agent-state', findingId: finding.id, state: 'proposed', model: 'built-in rules', mode: 'rules', reason });
 }

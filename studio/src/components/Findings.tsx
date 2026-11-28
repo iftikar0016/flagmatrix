@@ -15,7 +15,7 @@ export function Findings({ scan, selected, onSelect }: { scan: ScanState; select
             const p = latestProposal(scan, f.id);
             return (
               <button key={f.id} className={`finding-item ${f.id === finding.id ? 'on' : ''}`} onClick={() => onSelect(f.id)}>
-                <div className="row"><span className="fid">{f.id}</span><span className="spacer" /><StatusBadge scan={scan} f={f} p={p} /></div>
+                <div className="row"><span className="fid">{f.id}</span><span className="spacer" />{usedRules(scan, f.id) && <span className="badge warn" title="Proposed by built-in rules, not the model">rules</span>}<StatusBadge scan={scan} f={f} p={p} /></div>
                 <Pair guilty={f.guilty} />
                 <div className="tiny muted">{f.viewports.join(' + ')} · {f.signalKind === 'pageerror' ? 'crash' : f.signalKind === 'step' ? 'blocked step' : f.signalKind}</div>
               </button>
@@ -69,7 +69,7 @@ function FindingDetail({ scan, finding }: { scan: ScanState; finding: Finding })
         <div>
           <Pair guilty={finding.guilty} />
           <h2 className="finding-title" style={{ marginTop: 12 }}>{title}</h2>
-          {rest && <p className="explain" style={{ margin: '-2px 0 14px' }}>{rest} <span className="faint small">— agent’s explanation</span></p>}
+          {rest && <p className="explain" style={{ margin: '-2px 0 14px' }}>{rest} <span className="faint small">— {proposal?.proposedBy?.kind === 'rules' ? 'built-in rules' : 'agent’s explanation'}</span></p>}
           <div className="facts">
             {Object.entries(finding.aloneOk).map(([k, ok]) => (
               <span key={k} className={`fact ${ok ? 'ok' : 'bad'}`}>{ok ? '✓' : '✕'} {k} alone {ok ? 'passes' : 'fails'}</span>
@@ -101,6 +101,7 @@ function FindingDetail({ scan, finding }: { scan: ScanState; finding: Finding })
       </div>
 
       <aside className="side">
+        <RulesWarning scan={scan} findingId={finding.id} proposal={proposal} />
         <Exposures exp={scan.exposure[finding.id]} proposal={proposal} />
         <Approval scan={scan} finding={finding} proposal={proposal} agentState={agent?.state} onOpen={setDrawer} />
         <div className="panel">
@@ -376,6 +377,11 @@ function Approval({ scan, finding, proposal, agentState, onOpen }: { scan: ScanS
         </div>
         <h3>{proposal.title}</h3>
         {proposal.rationale && <div className="muted small">{proposal.rationale}</div>}
+        <div className="row tiny" style={{ marginTop: 2 }}>
+          {proposal.proposedBy?.kind === 'rules'
+            ? <span className="badge warn">proposed by built-in rules, not the model</span>
+            : proposal.proposedBy?.kind === 'model' && <span className="faint">proposed by <span className="mono">{proposal.proposedBy.model}</span></span>}
+        </div>
       </div>
       <div className="diff">
         <div className="diff-meta"><span>flag <b>{proposal.flag}</b></span><span>·</span><span>environment <b>{proposal.environmentName}</b></span></div>
@@ -424,6 +430,35 @@ function Approval({ scan, finding, proposal, agentState, onOpen }: { scan: ScanS
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+/** True when this finding's current investigation or proposal came from the built-in rules. */
+export function usedRules(scan: ScanState, findingId: string) {
+  const p = latestProposal(scan, findingId);
+  if (p && p.status !== 'dismissed') return p.proposedBy?.kind === 'rules';
+  return scan.agent[findingId]?.mode === 'rules';
+}
+
+/** Impossible to miss: the model was unavailable and fixed rules made (or are making) the proposal. */
+function RulesWarning({ scan, findingId, proposal }: { scan: ScanState; findingId: string; proposal?: Proposal }) {
+  const agent = scan.agent[findingId];
+  if (agent?.state === 'failed') {
+    return (
+      <div className="warn-banner bad" role="alert">
+        <b>The investigation stopped</b>
+        <span>{agent.message}</span>
+      </div>
+    );
+  }
+  if (!usedRules(scan, findingId)) return null;
+  const reason = (proposal?.proposedBy?.kind === 'rules' ? proposal.proposedBy.reason : undefined) ?? agent?.reason ?? 'unknown reason';
+  return (
+    <div className="warn-banner" role="alert">
+      <b>⚠ Built-in rules, not the AI model</b>
+      <span>The model was unavailable ({reason}), so fixed rules investigated this finding and made the proposal. The boundary is the same: nothing changes in Flagsmith without your approval.</span>
+      <span className="small">Fix the model setting in <span className="mono">.env</span>, restart, then dismiss the proposal and press “Ask the agent again”.</span>
     </div>
   );
 }

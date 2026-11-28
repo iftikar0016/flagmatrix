@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { changedFlags, shotUrl, type RunResult, type RunSpec, type ScanState } from '../store';
 import { RunDrawer } from './RunDrawer';
+import { usedRules } from './Findings';
 
 const PHASES: { key: string; title: string; hint: string; match: (p: string) => boolean }[] = [
   { key: 'baseline', title: 'Baseline', hint: 'Today’s flags, as an anonymous visitor gets them. Everything else is compared with this.', match: (p) => p === 'baseline' },
@@ -75,6 +76,12 @@ export function ScanView({ scan, onFindings }: { scan: ScanState; onFindings: (i
               </button>
             ))}
           </div>
+        </div>
+      )}
+      {scan.findings.some((f) => usedRules(scan, f.id)) && (
+        <div className="warn-banner" role="alert" style={{ marginBottom: 16 }}>
+          <b>⚠ The agent fell back to built-in rules for {scan.findings.filter((f) => usedRules(scan, f.id)).map((f) => f.id).join(', ')}</b>
+          <span>The AI model was unavailable{(() => { const r = scan.findings.map((f) => scan.agent[f.id]?.reason).find(Boolean); return r ? ` (${r})` : ''; })()}. Those proposals come from fixed rules, not the model.</span>
         </div>
       )}
       {scan.summary && scan.findings.length === 0 && (

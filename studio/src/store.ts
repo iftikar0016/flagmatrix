@@ -21,7 +21,7 @@ export interface ScanState {
   experiment: ExperimentReport | null;
   error: string | null;
   activity: Record<string, ActivityEntry[]>;
-  agent: Record<string, { state: string; model?: string; message?: string }>;
+  agent: Record<string, { state: string; model?: string; message?: string; mode?: 'model' | 'rules'; reason?: string }>;
   exposure: Record<string, { before?: Exposure[]; after?: Exposure[] }>;
   proposals: Record<string, Proposal>;
 }
@@ -52,7 +52,7 @@ function reduce(s: ScanState, e: Action): ScanState {
       const list = s.activity[e.entry.findingId] ?? [];
       return { ...s, activity: { ...s.activity, [e.entry.findingId]: [...list, e.entry] } };
     }
-    case 'agent-state': return { ...s, agent: { ...s.agent, [e.findingId]: { state: e.state, model: e.model, message: e.message } } };
+    case 'agent-state': return { ...s, agent: { ...s.agent, [e.findingId]: { state: e.state, model: e.model, message: e.message, mode: e.mode, reason: e.reason } } };
     case 'exposure': return { ...s, exposure: { ...s.exposure, [e.findingId]: { ...s.exposure[e.findingId], [e.when]: e.exposure } } };
     case 'proposal': return { ...s, proposals: { ...s.proposals, [e.proposal.id]: e.proposal } };
     default: return s;

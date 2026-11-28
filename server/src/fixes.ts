@@ -16,6 +16,8 @@ export interface Proposal {
   findingId: string;
   createdAt: string;
   request: FixRequest;
+  /** Who made the proposal: the model, or the built-in rules when the model was unavailable. */
+  proposedBy: { kind: 'model'; model: string } | { kind: 'rules'; reason: string };
   title: string;
   explanation: string;
   rationale: string;

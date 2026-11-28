@@ -17,7 +17,7 @@ export interface ActivityEntry {
 export type ServerEvent =
   | ScanEvent
   | { type: 'activity'; entry: ActivityEntry }
-  | { type: 'agent-state'; findingId: string; state: 'idle' | 'running' | 'proposed' | 'failed'; model?: string; message?: string }
+  | { type: 'agent-state'; findingId: string; state: 'idle' | 'running' | 'proposed' | 'failed'; model?: string; message?: string; mode?: 'model' | 'rules'; reason?: string }
   | { type: 'exposure'; findingId: string; exposure: Exposure[]; when: 'before' | 'after' }
   | { type: 'proposal'; proposal: Proposal };
 

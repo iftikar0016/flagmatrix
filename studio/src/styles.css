@@ -341,3 +341,8 @@ textarea.json { width: 100%; min-height: 220px; resize: vertical; background: va
 }
 .exp-row { display: flex; gap: 12px; align-items: flex-start; font-size: 13px; }
 .exp-row .badge { margin-top: 2px; flex: none; }
+
+.warn-banner { display: grid; gap: 4px; padding: 12px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--amber) 55%, transparent); background: var(--amber-soft); color: var(--ink-2); font-size: 13px; box-shadow: 0 0 0 4px var(--amber-soft); }
+.warn-banner b { color: var(--amber); font-size: 14px; }
+.warn-banner.bad { border-color: var(--red-line); background: var(--red-soft); box-shadow: 0 0 0 4px var(--red-soft); }
+.warn-banner.bad b { color: var(--red); }
