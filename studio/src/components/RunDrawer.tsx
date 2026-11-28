@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { shotUrl, type RunResult, type ScanState } from '../store';
-import { Boxes, VP } from './Shot';
+import { ShotView } from './Shot';
 
 export function RunDrawer({ run, scan, onClose }: { run: RunResult; scan: ScanState; onClose: () => void }) {
   useEffect(() => {
@@ -8,7 +8,6 @@ export function RunDrawer({ run, scan, onClose }: { run: RunResult; scan: ScanSt
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
-  const vp = VP[run.viewport];
   const flags = scan.discovery?.flags ?? [];
   return (
     <>
@@ -17,14 +16,13 @@ export function RunDrawer({ run, scan, onClose }: { run: RunResult; scan: ScanSt
         <div className="drawer-head">
           <span className={`badge ${run.status === 'pass' ? 'pass' : 'fail'}`}>{run.status}</span>
           <div className="grow" style={{ fontWeight: 600 }}>{run.label}</div>
-          <span className="chip">{run.viewport}</span>
+          <span className="chip">{run.viewport}</span>{run.live && <span className="chip accent">live</span>}
           <button className="icon-btn" onClick={onClose} aria-label="Close">✕</button>
         </div>
         <div className="drawer-body">
           {run.shot && (
-            <div className="ba" style={{ aspectRatio: `${vp.w} / ${vp.h}`, maxHeight: 560, cursor: 'default' }}>
-              <img src={shotUrl(scan.id, run.shot)} alt="Screenshot" />
-              {run.status === 'fail' && <Boxes run={run} />}
+            <div className="drawer-shot" style={{ maxWidth: run.viewport === 'mobile' ? 300 : '100%' }}>
+              <ShotView src={shotUrl(scan.id, run.shot)} viewport={run.viewport} boxes={run.status === 'fail' ? run : null} />
             </div>
           )}
           {run.newSignals.length > 0 && (

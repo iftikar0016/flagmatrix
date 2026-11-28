@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { api, shotUrl, type ActivityEntry, type Exposure, type Finding, type Proposal, type RunResult, type ScanState } from '../store';
-import { Boxes, VP } from './Shot';
+import { ShotView } from './Shot';
+import { bugRegion, headline, kindLabel, latestProposal, prettyModel, shotAt, singleRun, viewportsText } from '../lib';
 import { RunDrawer } from './RunDrawer';
 
 export function Findings({ scan, selected, onSelect }: { scan: ScanState; selected?: string; onSelect: (id: string) => void }) {
@@ -13,11 +14,12 @@ export function Findings({ scan, selected, onSelect }: { scan: ScanState; select
           <p className="section-label">Cross-flag bugs</p>
           {scan.findings.map((f) => {
             const p = latestProposal(scan, f.id);
+            const fail = scan.runs.find((r) => r.id === f.failRunId);
             return (
               <button key={f.id} className={`finding-item ${f.id === finding.id ? 'on' : ''}`} onClick={() => onSelect(f.id)}>
-                <div className="row"><span className="fid">{f.id}</span><span className="spacer" />{usedRules(scan, f.id) && <span className="badge warn" title="Proposed by built-in rules, not the model">rules</span>}<StatusBadge scan={scan} f={f} p={p} /></div>
+                <div className="row"><span className="fid">{f.id}</span><span className="tiny muted">{viewportsText(f.viewports)}</span><span className="spacer" />{usedRules(scan, f.id) && <span className="badge warn" title="Proposed by built-in rules, not the model">rules</span>}<StatusBadge scan={scan} f={f} p={p} /></div>
+                <div className="fi-title">{headline(f, fail)}</div>
                 <Pair guilty={f.guilty} />
-                <div className="tiny muted">{f.viewports.join(' + ')} · {f.signalKind === 'pageerror' ? 'crash' : f.signalKind === 'step' ? 'blocked step' : f.signalKind}</div>
               </button>
             );
           })}
@@ -28,22 +30,20 @@ export function Findings({ scan, selected, onSelect }: { scan: ScanState; select
   );
 }
 
-const latestProposal = (scan: ScanState, fid: string) => Object.values(scan.proposals).filter((p) => p.findingId === fid).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-
 function StatusBadge({ scan, f, p }: { scan: ScanState; f: Finding; p?: Proposal }) {
   if (p?.status === 'verified') return <span className="badge pass">fixed</span>;
-  if (p?.status === 'proposed') return <span className="badge warn">needs approval</span>;
+  if (p?.status === 'proposed') return <span className="badge warn">approve?</span>;
   if (p && ['applying', 'rechecking', 'undoing'].includes(p.status)) return <span className="badge run">{p.status}</span>;
-  if (scan.agent[f.id]?.state === 'running') return <span className="badge run">agent</span>;
+  if (scan.agent[f.id]?.state === 'running') return <span className="badge run">investigating</span>;
   if (p?.status === 'undone') return <span className="badge plain">undone</span>;
   return <span className="badge fail">open</span>;
 }
 
-function Pair({ guilty }: { guilty: Record<string, string> }) {
+function Pair({ guilty, big }: { guilty: Record<string, string>; big?: boolean }) {
   return (
-    <span className="pair">
+    <span className={`pair ${big ? 'big' : ''}`}>
       {Object.entries(guilty).map(([k, v], i) => (
-        <span key={k} className="row" style={{ gap: 4 }}>
+        <span key={k} className="row" style={{ gap: 6 }}>
           {i > 0 && <span className="plus">+</span>}
           <span className="chip red"><b>{k}</b>={v}</span>
         </span>
@@ -60,44 +60,48 @@ function FindingDetail({ scan, finding }: { scan: ScanState; finding: Finding })
   const proposal = latestProposal(scan, finding.id);
   const agent = scan.agent[finding.id];
   const expl = proposal?.explanation?.trim();
-  const title = expl ? expl.match(/^(.+?[.!?])(\s|$)/)?.[1] ?? expl : finding.summary;
-  const rest = expl ? expl.slice(title.length).trim() : '';
+  const mobile = fail?.viewport === 'mobile';
+  const by = proposal?.proposedBy?.kind === 'rules' ? 'built-in rules' : prettyModel(proposal?.proposedBy?.kind === 'model' ? proposal.proposedBy.model : agent?.model);
 
   return (
     <div className="finding-main">
-      <div className="stack">
-        <div>
-          <Pair guilty={finding.guilty} />
-          <h2 className="finding-title" style={{ marginTop: 12 }}>{title}</h2>
-          {rest && <p className="explain" style={{ margin: '-2px 0 14px' }}>{rest} <span className="faint small">— {proposal?.proposedBy?.kind === 'rules' ? 'built-in rules' : 'agent’s explanation'}</span></p>}
-          <div className="facts">
-            {Object.entries(finding.aloneOk).map(([k, ok]) => (
-              <span key={k} className={`fact ${ok ? 'ok' : 'bad'}`}>{ok ? '✓' : '✕'} {k} alone {ok ? 'passes' : 'fails'}</span>
-            ))}
-            <span className="fact bad">✕ together they fail on {finding.viewports.join(' and ')}</span>
-            <span className={`fact ${finding.flaky ? 'bad' : ''}`}>{finding.flaky ? 'flaky: did not repeat' : '↻ reproduced twice'}</span>
+      <div className="stack" style={{ gap: 18 }}>
+        <header className="finding-head">
+          <div className="row tiny muted" style={{ gap: 10, marginBottom: 12 }}>
+            <span className="fid">{finding.id}</span>
+            <span>{viewportsText(finding.viewports)}</span><span className="sep">·</span>
+            <span>{kindLabel(finding.signalKind)}</span><span className="sep">·</span>
+            <span className={finding.flaky ? 'red-text' : ''}>{finding.flaky ? 'flaky: did not repeat' : 'reproduced twice'}</span>
           </div>
-        </div>
+          <h1 className="finding-title">{headline(finding, fail)}<span className="where"> on {viewportsText(finding.viewports)}</span></h1>
+          <Pair guilty={finding.guilty} big />
+          {expl && (
+            <p className="explain">
+              {expl}
+              <span className="by">{by ? `— ${by}` : ''}</span>
+            </p>
+          )}
+        </header>
 
-        {fail && base && <BeforeAfter scanId={scan.id} base={base} fail={fail} onOpen={setDrawer} />}
-
-        <div className="panel">
-          <div className="panel-head"><h3>Where it breaks</h3><span className="muted small">{finding.viewports[0]} · from {scan.runs.filter((r) => r.viewport === finding.viewports[0] && r.phase !== 'live').length} runs</span></div>
-          <div className="panel-body"><Heatmap scan={scan} finding={finding} /></div>
-        </div>
-
-        <div className="panel">
-          <div className="panel-head"><h3>How the scan isolated it</h3></div>
-          <div className="panel-body stack" style={{ gap: 6 }}>
-            {finding.isolationRunIds.map((id) => run(id)).filter(Boolean).map((r) => (
-              <button key={r!.id} className="row btn-ghost" style={{ border: 0, background: 'none', padding: '4px 0', cursor: 'pointer', textAlign: 'left' }} onClick={() => setDrawer(r!)}>
-                <span className={`badge ${r!.status === 'pass' ? 'pass' : 'fail'}`}>{r!.status === 'pass' ? 'fixed it' : 'still fails'}</span>
-                <span className="small">{r!.label}</span>
-                <span className="faint tiny mono">{r!.viewport}</span>
-              </button>
-            ))}
+        {fail && <Equation scan={scan} finding={finding} fail={fail} onOpen={setDrawer} />}
+        {fail && base && (mobile ? (
+          <div className="proof">
+            <BeforeAfter scan={scan} base={base} fail={fail} onOpen={setDrawer} />
+            <div className="stack" style={{ gap: 16 }}>
+              <JourneyTrace run={fail} />
+              <ValueGrid scan={scan} finding={finding} />
+            </div>
           </div>
-        </div>
+        ) : (
+          <BeforeAfter scan={scan} base={base} fail={fail} onOpen={setDrawer} />
+        ))}
+        {!mobile && (
+          <div className="two-col even">
+            {fail && <JourneyTrace run={fail} />}
+            <ValueGrid scan={scan} finding={finding} />
+          </div>
+        )}
+        <Elimination scan={scan} finding={finding} onOpen={setDrawer} />
       </div>
 
       <aside className="side">
@@ -107,7 +111,7 @@ function FindingDetail({ scan, finding }: { scan: ScanState; finding: Finding })
         <div className="panel">
           <div className="panel-head">
             <h3>Agent activity</h3>
-            {agent?.model && <span className="chip mono">{agent.model}</span>}
+            {agent?.model && <span className="model-chip"><i />{prettyModel(agent.model)}</span>}
             <span className="spacer" />
             {agent?.state === 'running' && <span className="badge run">investigating</span>}
           </div>
@@ -119,15 +123,49 @@ function FindingDetail({ scan, finding }: { scan: ScanState; finding: Finding })
   );
 }
 
+/* ---------------- A alone + B alone = broken ---------------- */
+
+function Equation({ scan, finding, fail, onOpen }: { scan: ScanState; finding: Finding; fail: RunResult; onOpen: (r: RunResult) => void }) {
+  const step = fail.shotStep;
+  const mobile = fail.viewport === 'mobile';
+  const region = bugRegion(fail, mobile ? 4 / 3 : 16 / 10);
+  const singles = Object.entries(finding.guilty).map(([k, v]) => ({ k, v, run: singleRun(scan, fail.viewport, k, v) }));
+  const crash = !fail.blocker?.blockerBox && fail.newSignals.some((s) => s.kind === 'pageerror' || s.kind === 'blank');
+  const failMsg = fail.newSignals.find((s) => s.kind === 'pageerror')?.message ?? fail.newSignals[0]?.message;
+  return (
+    <section className="equation">
+      {singles.map((s, i) => (
+        <Fragment key={s.k}>
+          {i > 0 && <span className="op">+</span>}
+          <figure className="eq-tile ok" onClick={() => s.run && onOpen(s.run)}>
+            <figcaption><span className="chip"><b>{s.k}</b>={s.v}</span><span className="eq-alone">alone</span></figcaption>
+            {s.run ? <ShotView src={shotUrl(scan.id, shotAt(s.run, step))} viewport={fail.viewport} region={region} /> : <div className="shotview missing">not run</div>}
+            <div className="eq-res ok">✓ {s.run?.status === 'pass' ? 'journey completes' : s.run ? 'fails on its own' : 'not run'}</div>
+          </figure>
+        </Fragment>
+      ))}
+      <span className="op eq">=</span>
+      <figure className="eq-tile bad" onClick={() => onOpen(fail)}>
+        <figcaption><span className="chip red">both together</span></figcaption>
+        <ShotView src={shotUrl(scan.id, fail.shot)} viewport={fail.viewport} region={region} boxes={fail}>
+          {crash && <div className="crash sm"><b>{fail.newSignals.some((x) => x.kind === 'blank') ? 'Blank page' : 'Error'}</b><code>{failMsg}</code></div>}
+        </ShotView>
+        <div className="eq-res bad">✕ {fail.blocker?.blocker ? `stuck at ${fail.failedStepLabel ?? 'a step'}` : crash ? `crashes at ${fail.failedStepLabel ?? 'a step'}` : (failMsg ?? 'fails')}</div>
+      </figure>
+    </section>
+  );
+}
+
 /* ---------------- before / after ---------------- */
 
-function BeforeAfter({ scanId, base, fail, onOpen }: { scanId: string; base: RunResult; fail: RunResult; onOpen: (r: RunResult) => void }) {
+function BeforeAfter({ scan, base, fail, onOpen }: { scan: ScanState; base: RunResult; fail: RunResult; onOpen: (r: RunResult) => void }) {
   const [pos, setPos] = useState(50);
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef(false);
-  const vp = VP[fail.viewport];
+  const mobile = fail.viewport === 'mobile';
   const step = fail.shotStep;
-  const baseShot = base.shots.find((s) => s.step === step)?.file ?? [...base.shots].filter((s) => step === null || s.step <= step).sort((a, b) => b.step - a.step)[0]?.file ?? base.shot;
+  const baseShot = shotAt(base, step);
+  const appUrl = scan.status.map((m) => m.match(/^Opening (\S+)/)?.[1]).find(Boolean) ?? '';
   const move = (clientX: number) => {
     const r = ref.current!.getBoundingClientRect();
     setPos(Math.max(0, Math.min(100, ((clientX - r.left) / r.width) * 100)));
@@ -137,118 +175,174 @@ function BeforeAfter({ scanId, base, fail, onOpen }: { scanId: string; base: Run
     window.addEventListener('pointerup', up);
     return () => window.removeEventListener('pointerup', up);
   }, []);
-  const mobile = fail.viewport === 'mobile';
+  const crash = !fail.blocker?.blockerBox && fail.newSignals.some((x) => x.kind === 'blank' || x.kind === 'pageerror');
   return (
-    <div className="panel">
+    <div className="panel ba-panel">
       <div className="panel-head">
         <h3>Before and after</h3>
-        <span className="muted small">Step {(step ?? 0) + 1}: {fail.failedStepLabel}</span>
+        <span className="muted small">Drag the handle</span>
         <span className="spacer" />
-        <button className="btn btn-ghost" style={{ height: 28 }} onClick={() => onOpen(fail)}>Open run</button>
+        <button className="btn btn-ghost btn-sm" onClick={() => onOpen(fail)}>Open run</button>
       </div>
       <div className="panel-body">
-        <div
-          ref={ref}
-          className="ba"
-          style={{ aspectRatio: `${vp.w} / ${vp.h}`, maxWidth: mobile ? 360 : '100%' }}
-          onPointerDown={(e) => { drag.current = true; move(e.clientX); }}
-          onPointerMove={(e) => drag.current && move(e.clientX)}
-        >
-          <img src={shotUrl(scanId, fail.shot)} alt="Broken" />
-          <div className="layer"><Boxes run={fail} /></div>
-          {!fail.blocker?.blockerBox && fail.newSignals.some((x) => x.kind === 'blank' || x.kind === 'pageerror') && (
-            <div className="crash">
-              <b>{fail.newSignals.some((x) => x.kind === 'blank') ? 'The page went blank' : 'The page threw an error'}</b>
-              <code>{fail.newSignals.find((x) => x.kind === 'pageerror')?.message ?? fail.newSignals[0]?.message}</code>
-            </div>
+        <div className="ba-tags" style={{ maxWidth: mobile ? 320 : undefined }}>
+          <span className="tag l">◂ Today’s flags</span>
+          <span className="tag r">With the pair ▸</span>
+        </div>
+        <div className={`device ${mobile ? 'phone' : 'browser'}`}>
+          {!mobile && (
+            <div className="browser-bar"><i /><i /><i /><span className="url">{appUrl.replace(/^https?:\/\//, '') || 'your app'}</span></div>
           )}
-          <div className="layer" style={{ clipPath: `inset(0 ${100 - pos}% 0 0)` }}>
-            <img src={shotUrl(scanId, baseShot)} alt="Baseline" />
+          {mobile && <span className="notch" />}
+          <div
+            ref={ref}
+            className="ba"
+            onPointerDown={(e) => { drag.current = true; move(e.clientX); }}
+            onPointerMove={(e) => drag.current && move(e.clientX)}
+          >
+            <ShotView src={shotUrl(scan.id, fail.shot)} viewport={fail.viewport} boxes={fail}>
+              {crash && (
+                <div className="crash right">
+                  <b>{fail.newSignals.some((x) => x.kind === 'blank') ? 'The page went blank' : 'The page threw an error'}</b>
+                  <code>{fail.newSignals.find((x) => x.kind === 'pageerror')?.message ?? fail.newSignals[0]?.message}</code>
+                </div>
+              )}
+            </ShotView>
+            <div className="layer" style={{ clipPath: `inset(0 ${100 - pos}% 0 0)` }}>
+              <ShotView src={shotUrl(scan.id, baseShot)} viewport={fail.viewport} />
+            </div>
+            <div className="handle" style={{ left: `${pos}%` }}><div className="knob">⇆</div></div>
           </div>
-          <span className="tag l">Today’s flags · works</span>
-          <span className="tag r">With the pair · broken</span>
-          <div className="handle" style={{ left: `${pos}%` }}><div className="knob">⇆</div></div>
         </div>
         <div className="ba-legend">
-          {fail.blocker?.blockerBox && <span><i style={{ background: '#f2555a' }} />{fail.blocker.blocker}</span>}
-          {fail.blocker?.targetBox && <span><i style={{ background: '#ffd166' }} />{fail.blocker.target}, which the journey needs to click</span>}
-          {!fail.blocker?.blockerBox && fail.newSignals.map((s) => <span key={s.key}><i style={{ background: '#f2555a' }} />{s.message.slice(0, 140)}</span>)}
+          {fail.blocker?.blockerBox && <span><i style={{ background: '#ff4d5e' }} />{fail.blocker.blocker}</span>}
+          {fail.blocker?.targetBox && <span><i className="dashed" />{fail.blocker.target}</span>}
+          {!fail.blocker?.blockerBox && fail.newSignals.slice(0, 1).map((s) => <span key={s.key}><i style={{ background: '#ff4d5e' }} />{s.message.slice(0, 140)}</span>)}
         </div>
       </div>
     </div>
   );
 }
 
-/* ---------------- heatmap ---------------- */
+/* ---------------- the journey up to the failure ---------------- */
 
-function Heatmap({ scan, finding }: { scan: ScanState; finding: Finding }) {
+function JourneyTrace({ run }: { run: RunResult }) {
+  const shots = [...run.shots].sort((a, b) => a.step - b.step);
+  const failed = run.failedStep;
+  const steps = shots.filter((s) => failed === null || s.step < failed);
+  const reason = run.newSignals.find((s) => s.kind === 'pageerror')?.message ?? run.newSignals[0]?.message;
+  return (
+    <div className="panel">
+      <div className="panel-head"><h3>The journey</h3><span className="muted small">{run.viewport}</span></div>
+      <div className="panel-body">
+        <ol className="trace">
+          {steps.map((s) => <li key={s.step} className="ok"><span className="t-dot">✓</span><span>{s.label}</span></li>)}
+          {failed !== null && (
+            <li className="bad">
+              <span className="t-dot">✕</span>
+              <div>
+                <div>{run.failedStepLabel}</div>
+                <div className="t-why">{run.blocker?.blocker ? `blocked by ${run.blocker.blocker}` : reason}</div>
+              </div>
+            </li>
+          )}
+        </ol>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- how the scan isolated it ---------------- */
+
+function Elimination({ scan, finding, onOpen }: { scan: ScanState; finding: Finding; onOpen: (r: RunResult) => void }) {
+  const runs = finding.isolationRunIds.map((id) => scan.runs.find((r) => r.id === id)).filter(Boolean) as RunResult[];
+  const resets = runs.filter((r) => r.phase === 'isolate').map((r) => ({ r, flag: r.label.match(/^Reset (\S+) to/)?.[1] ?? '' }));
+  const confirms = runs.filter((r) => r.phase === 'confirm');
+  const flags = resets.map((x) => x.flag);
+  // The original failing combination is re-run at the end as "Repeat the original failure".
+  const original = confirms.find((r) => r.label.startsWith('Repeat'));
+  const valueOf = (flag: string) => original?.combo[flag] ?? finding.guilty[flag] ?? '?';
+  const verdict: Record<string, 'in' | 'out'> = {};
+  return (
+    <div className="panel">
+      <div className="panel-head">
+        <h3>How the scan isolated it</h3>
+        <span className="muted small">Each flag is put back to today’s value; only the ones that matter stay.</span>
+      </div>
+      <div className="panel-body elim">
+        <div className="elim-row first">
+          <span className="elim-n">0</span>
+          <div>
+            <div className="elim-chips">{flags.map((f) => <span key={f} className="chip">{f}={valueOf(f)}</span>)}</div>
+            <div className="elim-v out">A run with {flags.length} flags changed fails.</div>
+          </div>
+        </div>
+        {resets.map(({ r, flag }, i) => {
+          const out = r.status === 'fail';
+          verdict[flag] = out ? 'out' : 'in';
+          const snapshot = { ...verdict };
+          return (
+            <button key={r.id} className="elim-row" onClick={() => onOpen(r)}>
+              <span className={`elim-n ${out ? '' : 'in'}`}>{i + 1}</span>
+              <div>
+                <div className="elim-chips">
+                  {flags.map((f) => (
+                    <span key={f} className={`chip ${f === flag ? (out ? 'struck now' : 'red now') : snapshot[f] === 'out' ? 'struck' : snapshot[f] === 'in' ? 'red' : ''}`}>{f}={valueOf(f)}</span>
+                  ))}
+                </div>
+                <div className={`elim-v ${out ? 'out' : 'in'}`}>Put back <b>{flag}</b>: {out ? 'still fails, so it is not the cause' : 'the journey passes, so it is part of the cause'}</div>
+              </div>
+            </button>
+          );
+        })}
+        <div className="elim-confirm">
+          {confirms.map((r) => (
+            <button key={r.id} className="elim-c" onClick={() => onOpen(r)}>
+              <span className={`badge ${r.status === 'fail' ? 'fail' : 'pass'}`}>{r.status === 'fail' ? 'fails again' : 'passed'}</span>
+              <span className="small">{r.label.replace(/^Confirm: only /, 'Only ')}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- the guilty pair's value grid ---------------- */
+
+function ValueGrid({ scan, finding }: { scan: ScanState; finding: Finding }) {
   const vp = finding.viewports[0];
-  const flags = (scan.discovery?.flags ?? []).filter((f) => scan.runs.some((r) => f.name in r.combo));
+  const flags = scan.discovery?.flags ?? [];
   const runs = scan.runs.filter((r) => r.viewport === vp && r.phase !== 'live');
   const [ga, gb] = Object.keys(finding.guilty);
   const fa = flags.find((f) => f.name === ga);
   const fb = flags.find((f) => f.name === gb);
-  const explains = (r: RunResult) => scan.findings.find((f) => Object.entries(f.guilty).every(([k, v]) => r.combo[k] === v) && r.status === 'fail');
-
-  const pairState = useMemo(() => {
-    const out: Record<string, { state: 'bad' | 'other' | 'ok' | 'none'; n: number }> = {};
-    for (const a of flags) for (const b of flags) {
-      if (a.name >= b.name) continue;
-      const key = [a.name, b.name].sort().join('|');
-      const together = runs.filter((r) => r.combo[a.name] !== a.baseline && r.combo[b.name] !== b.baseline);
-      const fset = new Set(Object.keys(finding.guilty));
-      const isThis = fset.has(a.name) && fset.has(b.name) && fset.size === 2;
-      const other = scan.findings.some((f) => f.id !== finding.id && Object.keys(f.guilty).length === 2 && f.guilty[a.name] !== undefined && f.guilty[b.name] !== undefined);
-      out[key] = { state: isThis ? 'bad' : other ? 'other' : together.length ? 'ok' : 'none', n: together.length };
-    }
-    return out;
-  }, [scan.runs, scan.findings, finding.id]);
-
+  if (!fa || !fb) return null;
+  const explains = (r: RunResult) => r.status === 'fail' && Object.entries(finding.guilty).every(([k, v]) => r.combo[k] === v);
   return (
-    <div className="heat-wrap">
-      <div>
-        <p className="section-label">Flag pairs tested together</p>
-        <table className="heat">
+    <div className="panel">
+      <div className="panel-head"><h3>Only one cell breaks</h3><span className="muted small">{vp}</span></div>
+      <div className="panel-body">
+        <table className="vgrid">
           <thead>
-            <tr><th />{flags.slice(0, -1).map((f) => <th key={f.name} className="colh"><div>{f.name}</div></th>)}</tr>
+            <tr><th className="corner"><span className="cx">{fb.name} →</span><span className="cy">{fa.name} ↓</span></th>{fb.options.map((o) => <th key={o.id}>{o.id}</th>)}</tr>
           </thead>
           <tbody>
-            {flags.slice(1).map((row, i) => (
-              <tr key={row.name}>
-                <th className="rowh">{row.name}</th>
-                {flags.slice(0, -1).map((col, j) => {
-                  if (j > i) return <td key={col.name} className="none" />;
-                  const st = pairState[[row.name, col.name].sort().join('|')];
-                  const cls = st?.state === 'bad' ? 'bad' : st?.state === 'other' ? 'bad' : st?.state === 'ok' ? 'ok' : '';
-                  return <td key={col.name} className={cls} style={st?.state === 'other' ? { opacity: 0.35 } : undefined} title={`${row.name} × ${col.name}: ${st?.state === 'bad' ? 'this bug' : st?.state === 'other' ? 'another bug' : st?.n ? `${st.n} runs, all pass` : 'not changed together'}`}>{st?.state === 'bad' ? '✕' : ''}</td>;
+            {fa.options.map((oa) => (
+              <tr key={oa.id}>
+                <th className="rowh">{oa.id}</th>
+                {fb.options.map((ob) => {
+                  const rs = runs.filter((r) => r.combo[fa.name] === oa.id && r.combo[fb.name] === ob.id);
+                  const bad = rs.some(explains);
+                  const ok = !bad && rs.some((r) => r.status === 'pass');
+                  return <td key={ob.id} className={bad ? 'bad' : ok ? 'ok' : ''}><span>{bad ? '✕' : ok ? '✓' : '·'}</span><small>{rs.length} run{rs.length === 1 ? '' : 's'}</small></td>;
                 })}
               </tr>
             ))}
           </tbody>
         </table>
+        <p className="muted small" style={{ margin: '12px 0 0' }}>Every other value pair of these two flags completes the journey.</p>
       </div>
-      {fa && fb && (
-        <div>
-          <p className="section-label">{fa.name} × {fb.name} on {vp}</p>
-          <table className="heat vgrid">
-            <thead><tr><th />{fb.options.map((o) => <th key={o.id}>{o.id}</th>)}</tr></thead>
-            <tbody>
-              {fa.options.map((oa) => (
-                <tr key={oa.id}>
-                  <th className="rowh">{oa.id}</th>
-                  {fb.options.map((ob) => {
-                    const rs = runs.filter((r) => r.combo[fa.name] === oa.id && r.combo[fb.name] === ob.id);
-                    const bad = rs.some((r) => explains(r)?.id === finding.id);
-                    const ok = !bad && rs.some((r) => r.status === 'pass');
-                    return <td key={ob.id} className={bad ? 'bad' : ok ? 'ok' : ''} title={`${rs.length} runs`}>{bad ? 'fails' : ok ? 'pass' : '·'}</td>;
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="muted small" style={{ marginBottom: 0 }}>Only one cell of this grid breaks. Every other value pair completes the journey.</p>
-        </div>
-      )}
     </div>
   );
 }
@@ -259,30 +353,42 @@ function Exposures({ exp, proposal }: { exp?: { before?: Exposure[]; after?: Exp
   if (!exp?.before) return null;
   const after = proposal && ['rechecking', 'verified', 'not_fixed'].includes(proposal.status) ? exp.after : undefined;
   const total = (xs: Exposure[]) => xs.reduce((n, e) => n + e.exposed, 0);
+  const sampled = exp.before.reduce((n, e) => n + e.sampled, 0);
+  const now = after ? total(after) : total(exp.before);
   return (
-    <div className="panel">
+    <div className={`panel expo ${after ? (now ? 'bad' : 'good') : now ? 'bad' : 'good'}`}>
       <div className="panel-head">
         <h3>Who is affected right now</h3>
         <span className="spacer" />
-        <span className="chip accent">live Flagsmith</span>
+        <span className="chip accent"><i className="live-dot on" />live Flagsmith</span>
       </div>
       <div className="panel-body exposure">
+        <div className="expo-big">
+          {after ? (
+            <>
+              <span className="num strike">{total(exp.before)}</span>
+              <span className="arrow">→</span>
+              <span className={`num ${now ? 'red' : 'green'}`}>{now}</span>
+            </>
+          ) : (
+            <span className={`num ${now ? 'red' : 'green'}`}>{now}</span>
+          )}
+          <span className="of">of {sampled} sample users<br />{after ? (now ? 'still get the pair' : 'get the pair after the fix') : 'get this exact pair'}</span>
+        </div>
         {exp.before.map((e) => {
           const a = after?.find((x) => x.viewport === e.viewport);
           return (
-            <div key={e.viewport} className="stack" style={{ gap: 6 }}>
-              <div className="expo-row">
-                <span className="muted small">{e.viewport}</span>
-                <div className="dots">{e.probes.map((p, i) => <i key={i} className={a ? (a.probes[i]?.exposed ? 'hit' : p.exposed ? 'fixed' : '') : p.exposed ? 'hit' : ''} />)}</div>
-                <span className="mono small" style={{ color: (a ? a.exposed : e.exposed) ? 'var(--red)' : 'var(--green)' }}>{a ? `${e.exposed} → ${a.exposed}` : e.exposed} / {e.sampled}</span>
-              </div>
+            <div key={e.viewport} className="expo-row">
+              <span className="muted small">{e.viewport}</span>
+              <div className="dots">{e.probes.map((p, i) => <i key={i} style={{ animationDelay: `${i * 25}ms`, transitionDelay: `${i * 40}ms` }} className={a ? (a.probes[i]?.exposed ? 'hit' : p.exposed ? 'fixed' : '') : p.exposed ? 'hit' : ''} />)}</div>
+              <span className="mono small" style={{ color: (a ? a.exposed : e.exposed) ? 'var(--red)' : 'var(--green)' }}>{a ? a.exposed : e.exposed}/{e.sampled}</span>
             </div>
           );
         })}
         <div className="muted small">
           {after
-            ? `${total(exp.before)} sample users had this combination before the fix; ${total(after)} have it now.`
-            : `${total(exp.before)} of ${exp.before.reduce((n, e) => n + e.sampled, 0)} sample users get this exact combination from Flagsmith today, with the traits the app sends.`}
+            ? 'Same identities, same traits, asked again after the change.'
+            : 'Real Flags API answers for fixed probe identities that send the same traits as the app. Read-only.'}
         </div>
       </div>
     </div>
@@ -380,7 +486,7 @@ function Approval({ scan, finding, proposal, agentState, onOpen }: { scan: ScanS
         <div className="row tiny" style={{ marginTop: 2 }}>
           {proposal.proposedBy?.kind === 'rules'
             ? <span className="badge warn">proposed by built-in rules, not the model</span>
-            : proposal.proposedBy?.kind === 'model' && <span className="faint">proposed by <span className="mono">{proposal.proposedBy.model}</span></span>}
+            : proposal.proposedBy?.kind === 'model' && <span className="model-chip"><i />proposed by {prettyModel(proposal.proposedBy.model)}</span>}
         </div>
       </div>
       <div className="diff">
@@ -395,7 +501,7 @@ function Approval({ scan, finding, proposal, agentState, onOpen }: { scan: ScanS
       </div>
       {st === 'proposed' ? (
         <>
-          <div className="boundary"><span>🔒</span><span><b>The agent cannot write to Flagsmith.</b> Approve sends exactly this change from FlagMatrix's server, then re-checks the app against live Flagsmith.</span></div>
+          <div className="boundary"><span className="lock">⛨</span><span><b>The agent cannot write to Flagsmith.</b> Approve sends exactly this change from FlagMatrix's server, then re-checks the app against live Flagsmith.</span></div>
           <div className="approval-actions">
             <button className="btn btn-approve" disabled={busy} onClick={() => act('approve')}>Approve and apply</button>
             <button className="btn" disabled={busy} onClick={() => act('dismiss')}>Dismiss</button>

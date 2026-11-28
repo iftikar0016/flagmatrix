@@ -38,7 +38,7 @@ export async function experimentCheck(admin: FlagsmithAdmin, envKey: string, run
         if (e.name.toLowerCase() === event.toLowerCase()) nearMisses.push({ event: e.name, reason: 'same name, different case' });
         else if (norm(e.name) === norm(event)) nearMisses.push({ event: e.name, reason: 'same words, different separators' });
         else if (similar(e.name, event)) nearMisses.push({ event: e.name, reason: 'similar name' });
-        else nearMisses.push({ event: e.name, reason: e.stepLabel ? `sent at “${e.stepLabel}”` : 'sent during the journey' });
+        else nearMisses.push({ event: e.name, reason: e.stepLabel ? `sent at: ${e.stepLabel}` : 'sent during the journey' });
       }
     }
     return { id: m.id, name: m.name, event, firedIn: fired, status: fired ? 'ok' : 'never-fired', nearMisses };

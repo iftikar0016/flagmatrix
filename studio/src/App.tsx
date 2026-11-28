@@ -3,6 +3,7 @@ import { useScan } from './store';
 import { Start } from './components/Start';
 import { ScanView } from './components/ScanView';
 import { Findings } from './components/Findings';
+import { Logo } from './components/Logo';
 
 type Route = { view: 'start' } | { view: 'scan'; id: string } | { view: 'findings'; id: string; finding?: string };
 
@@ -43,8 +44,8 @@ export default function App() {
     <>
       <header className="topbar">
         <button className="brand" onClick={() => nav({ view: 'start' })} aria-label="FlagMatrix home">
-          <span className="brand-mark"><i /><i /><i /><i /></span>
-          FlagMatrix
+          <Logo />
+          <span>Flag<span className="brand-2">Matrix</span></span>
         </button>
         {scanId && (
           <nav className="tabs">
@@ -60,6 +61,7 @@ export default function App() {
           </nav>
         )}
         <div className="spacer" />
+        <span className="powered"><span className="faint">for</span> Flagsmith</span>
         <button className="icon-btn" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Toggle theme" title="Toggle theme">
           {theme === 'dark' ? '☀' : '☾'}
         </button>

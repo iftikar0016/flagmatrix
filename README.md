@@ -6,7 +6,7 @@ FlagMatrix finds the bugs that only appear when two Flagsmith feature flags are 
 
 Built for Toggle Wars, the Flagsmith hackathon, **Track 02: AI Agents and Feature Flags**.
 
-![Findings: the guilty flag pair, the before/after slider, who is affected, and the change waiting for approval](docs/findings-proposal.png)
+![A finding: each flag passes alone, together they block checkout on mobile; 12 of 20 live users are affected and the fix waits for approval](docs/findings-proposal.png)
 
 ## Why
 
@@ -21,6 +21,18 @@ Every flag gets tested before it ships, but nobody tests flag A together with fl
 5. **Isolate.** For each failure, put flags back to baseline one at a time. A flag whose reset doesn't fix the failure is cleared. What remains is the guilty pair, confirmed by running it alone and repeating the original failure.
 6. **Investigate (agent).** For each finding the agent reads the evidence, reads the flags' configuration in Flagsmith, checks which real users get the pair right now, re-runs the app with its candidate fix, and proposes one change.
 7. **Approve, apply, re-check, undo.** A person sees the exact diff and approves it. FlagMatrix writes it, then asks live Flagsmith again (retrying while the change propagates) and runs the journey as the previously affected users, with no mocking. Undo restores the previous state.
+
+### The Studio
+
+![The scan: 144 combinations, 9 pairwise runs, and the interaction matrix with the two guilty pairs lit up](docs/scan.png)
+
+- **Interaction matrix.** Every cell is one pair of flag values, desktop below the diagonal and mobile above it. Cells fill in as browser runs finish, turn amber when a pair has only been seen in failing runs, and turn red once isolation proves the pair guilty. Hover any cell to see its runs.
+- **The proof, in one line.** Each finding shows the screenshot of flag A alone (passes), flag B alone (passes) and both together (fails), cropped to the spot where it breaks.
+- **Before and after.** Today's flags against the guilty pair in a phone or browser frame, with the blocking element boxed in red and the click target dashed.
+- **How the scan isolated it.** The failing run's flags, put back one at a time: struck through when the failure stays, red when the journey passes without it.
+- **Who is affected, live.** 20 probe identities per screen size, asked from the real Flags API before and after the fix.
+
+![Approved, applied in Flagsmith, re-checked live: 12 affected sample users become 0](docs/verified.png)
 
 A run fails when, compared with the baseline, a journey step cannot complete (FlagMatrix reports which element covered the click target), the page throws or goes blank, a request returns 4xx/5xx, the page scrolls sideways, or (optional) axe-core finds low-contrast text that the baseline did not have.
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../store';
+import { prettyModel } from '../lib';
 
 interface Health {
   flagsmithAdmin: boolean;
@@ -58,8 +59,10 @@ export function Start({ onStarted }: { onStarted: (id: string) => void }) {
 
   return (
     <main className="start">
+      <div className="start-grid">
+      <div className="start-copy">
       <span className="eyebrow"><b>Flagsmith</b> Cross-flag testing with an agent that asks first</span>
-      <h1>Each of your flags works alone.<br /><span className="muted">FlagMatrix tests them together.</span></h1>
+      <h1>Each of your flags works alone.<br /><span className="grad">FlagMatrix tests them together.</span></h1>
       <p className="lede">
         Paste your app's URL. FlagMatrix forces every risky combination of your Flagsmith flags in a real browser, walks your user journey, and shows you which two flags break it, who is affected right now, and a fix you approve.
       </p>
@@ -129,6 +132,17 @@ export function Start({ onStarted }: { onStarted: (id: string) => void }) {
         </details>
       </div>
 
+      </div>
+      <HeroArt />
+      </div>
+
+      <ol className="how">
+        <li><span className="how-n">1</span><b>Force every pair</b><span>Pairwise combinations of your real flags in Chromium, desktop and mobile. Flags are mocked per run; analytics events are blocked.</span></li>
+        <li><span className="how-n">2</span><b>Isolate the guilty pair</b><span>Flags are put back one at a time until only the two that break the journey are left, then the failure is reproduced twice.</span></li>
+        <li><span className="how-n">3</span><b>Agent investigates</b><span>Claude reads Flagsmith through its MCP server, re-runs the app and checks who is affected live. It cannot write.</span></li>
+        <li><span className="how-n">4</span><b>You approve</b><span>One click applies the exact change in Flagsmith, re-checks live users, and can be undone.</span></li>
+      </ol>
+
       <div className="status-grid">
         <div className="status-tile">
           <div className="k">Flagsmith Management API</div>
@@ -136,7 +150,7 @@ export function Start({ onStarted }: { onStarted: (id: string) => void }) {
         </div>
         <div className="status-tile">
           <div className="k">Agent model</div>
-          <div className="row"><span className={`dot ${health?.llm.configured ? 'ok' : 'no'}`} /><span className="mono">{health?.llm.configured ? health.llm.model : 'built-in rules'}</span></div>
+          <div className="row"><span className={`dot ${health?.llm.configured ? 'ok' : 'no'}`} /><span>{health?.llm.configured ? prettyModel(health.llm.model) : 'built-in rules'}</span></div>
         </div>
         <div className="status-tile">
           <div className="k">Experiment data</div>
@@ -147,5 +161,30 @@ export function Start({ onStarted }: { onStarted: (id: string) => void }) {
         FlagMatrix never writes to Flagsmith on its own. The agent can read and investigate; it stops at a proposal. Only your Approve changes a flag, and FlagMatrix then re-checks against live Flagsmith.
       </p>
     </main>
+  );
+}
+
+/** Decorative: a flag matrix filling in, with one pair that fails. */
+function HeroArt() {
+  const n = 9;
+  const bad = [6, 2];
+  return (
+    <div className="hero-art" aria-hidden="true">
+      <div className="hero-grid" style={{ gridTemplateColumns: `repeat(${n}, 1fr)` }}>
+        {Array.from({ length: n * n }, (_, i) => {
+          const r = Math.floor(i / n), c = i % n;
+          const diag = r === c;
+          const isBad = (r === bad[0] && c === bad[1]) || (r === bad[1] && c === bad[0]);
+          return <i key={i} className={diag ? 'diag' : isBad ? 'bad' : 'ok'} style={{ animationDelay: `${(r + c) * 70}ms` }} />;
+        })}
+      </div>
+      <div className="hero-callout">
+        <span className="hc-tag">example finding</span>
+        <span className="chip red"><b>promo_banner</b>=tall</span>
+        <span className="plus">+</span>
+        <span className="chip red"><b>sticky_checkout_bar</b>=on</span>
+        <div className="hc-line">Each passes alone. Together the banner covers “Pay now” on mobile.</div>
+      </div>
+    </div>
   );
 }

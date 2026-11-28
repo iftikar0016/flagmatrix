@@ -1,10 +1,10 @@
 import { useEffect, useReducer } from 'react';
-import type { Discovery, ExperimentReport, Finding, RunResult, RunSpec, ScanSummary, Viewport } from '../../engine/src/types';
+import type { Box, Discovery, ExperimentReport, Finding, RunResult, RunSpec, ScanSummary, Viewport } from '../../engine/src/types';
 import type { Exposure } from '../../engine/src/live';
 import type { Proposal } from '../../server/src/fixes';
 import type { ActivityEntry, ServerEvent } from '../../server/src/session';
 
-export type { ExperimentReport, Discovery, Exposure, Finding, RunResult, RunSpec, ScanSummary, Viewport, Proposal, ActivityEntry };
+export type { Box, ExperimentReport, Discovery, Exposure, Finding, RunResult, RunSpec, ScanSummary, Viewport, Proposal, ActivityEntry };
 
 export interface Plan { total: number; pairwise: number; singles: number; runs: number; viewports: Viewport[] }
 
