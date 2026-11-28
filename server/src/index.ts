@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { chromium } from 'playwright';
 import { discover, loadEnv, type Journey, type Viewport } from '@flagmatrix/engine';
-import { investigate } from './agent.js';
+import { agentModel, investigate } from './agent.js';
 import { approve, undo } from './apply.js';
 import { Session } from './session.js';
 
@@ -35,7 +35,7 @@ const wrap = (fn: (req: express.Request, res: express.Response) => Promise<unkno
 
 app.get('/api/health', wrap(() => ({
   flagsmithAdmin: !!process.env.FLAGSMITH_API_KEY,
-  llm: { configured: !!process.env.LLM_API_KEY, model: process.env.LLM_MODEL || 'openai/gpt-oss-120b', fallback: process.env.LLM_FALLBACK_MODEL || 'openai/gpt-oss-120b', baseUrl: process.env.LLM_BASE_URL || 'https://api.groq.com/openai/v1' },
+  llm: { configured: !!process.env.ANTHROPIC_API_KEY, model: agentModel() },
   defaultUrl: process.env.DEMO_SHOP_URL || 'http://127.0.0.1:5173/',
   defaultJourney: DEFAULT_JOURNEY,
 })));

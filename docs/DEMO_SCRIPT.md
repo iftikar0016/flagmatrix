@@ -5,7 +5,7 @@ Before recording:
 - Run `npm run seed` to reset the six flags, the two segments and the metric.
 - Run `npm run dev` and wait until the shop (5173), the server (4400) and the Studio (5180) are all up.
 - Open the Flagsmith dashboard in a second tab on the Development environment.
-- Optional: do one throwaway scan first, so Chromium and the Groq model are warm.
+- Optional: do one throwaway scan first, so Chromium is warm.
 - The agent takes one to three minutes per finding. Record straight through and cut the waiting in editing.
 
 ## 1. Hook (20 s)

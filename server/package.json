@@ -12,9 +12,9 @@
     "@types/express": "^4.17.25"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "@flagmatrix/engine": "*",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "express": "^4.22.3",
-    "openai": "^4.104.0",
-    "@flagmatrix/engine": "*"
+    "express": "^4.22.3"
   }
 }

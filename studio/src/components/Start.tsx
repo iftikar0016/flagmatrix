@@ -3,7 +3,7 @@ import { api } from '../store';
 
 interface Health {
   flagsmithAdmin: boolean;
-  llm: { configured: boolean; model: string; fallback: string; baseUrl: string };
+  llm: { configured: boolean; model: string };
   defaultUrl: string;
   defaultJourney: { name: string; steps: any[] };
 }
@@ -137,7 +137,6 @@ export function Start({ onStarted }: { onStarted: (id: string) => void }) {
         <div className="status-tile">
           <div className="k">Agent model</div>
           <div className="row"><span className={`dot ${health?.llm.configured ? 'ok' : 'no'}`} /><span className="mono">{health?.llm.configured ? health.llm.model : 'built-in rules'}</span></div>
-          {health?.llm.configured && health.llm.fallback !== health.llm.model && <div className="faint tiny" style={{ marginTop: 2 }}>falls back to <span className="mono">{health.llm.fallback}</span></div>}
         </div>
         <div className="status-tile">
           <div className="k">Experiment data</div>

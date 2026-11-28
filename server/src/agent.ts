@@ -1,4 +1,4 @@
-import OpenAI from 'openai';
+import Anthropic from '@anthropic-ai/sdk';
 import { describeCombo, type Finding, type RunResult, type Viewport } from '@flagmatrix/engine';
 import { buildContext, checkLive, createProposal } from './apply.js';
 import { describeState, type FixRequest } from './fixes.js';
@@ -25,11 +25,14 @@ Rules:
 - Before proposing, use rerun_combination to check that the values your fix would produce actually pass for the affected viewport.
 - Be concise. Work in at most 8 tool calls. Then call propose_fix with a plain-language explanation a product manager understands (what breaks, for whom, why) and a one-sentence rationale for the chosen fix.`;
 
-type Tool = OpenAI.Chat.Completions.ChatCompletionTool;
+type Tool = Anthropic.Beta.BetaTool;
+
+export const agentModel = () => process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5';
 
 const fn = (name: string, description: string, properties: Record<string, unknown>, required: string[] = []): Tool => ({
-  type: 'function',
-  function: { name, description, parameters: { type: 'object', properties, required } },
+  name,
+  description,
+  input_schema: { type: 'object', properties, required },
 });
 
 function runEvidence(r: RunResult | undefined, s: Session) {
@@ -51,8 +54,7 @@ export async function investigate(s: Session, findingId: string) {
   const log = (e: Omit<ActivityEntry, 'at' | 'findingId'>) => s.activity({ findingId, ...e });
   s.push({ type: 'agent-state', findingId, state: 'running' });
   try {
-    const key = process.env.LLM_API_KEY;
-    if (key) {
+    if (process.env.ANTHROPIC_API_KEY) {
       try {
         await llmInvestigate(s, finding, log);
         return;
@@ -107,7 +109,7 @@ function makeTools(s: Session, finding: Finding, mcp: FlagsmithMcp | null) {
   ];
   for (const t of mcp?.tools ?? []) {
     const name = `flagsmith_${t.name}`;
-    tools.push({ type: 'function', function: { name, description: `[Flagsmith MCP, read-only] ${t.description}`, parameters: sanitizeSchema(t.inputSchema) } });
+    tools.push({ name, description: `[Flagsmith MCP, read-only] ${t.description}`, input_schema: sanitizeSchema(t.inputSchema) });
     impl[name] = (a) => mcp!.call(t.name, a);
   }
   tools.push(
@@ -124,18 +126,10 @@ function makeTools(s: Session, finding: Finding, mcp: FlagsmithMcp | null) {
   return { tools, impl };
 }
 
-/** Groq and some OpenAI-compatible providers reject a few JSON-schema keywords; keep it plain. */
-function sanitizeSchema(schema: any): any {
-  if (!schema || typeof schema !== 'object') return schema;
-  if (Array.isArray(schema)) return schema.map(sanitizeSchema);
-  const out: any = {};
-  for (const [k, v] of Object.entries(schema)) {
-    if (['$schema', 'format', 'minLength', 'maxLength', 'minimum', 'maximum', 'default', 'additionalProperties'].includes(k)) continue;
-    if (k === 'type' && Array.isArray(v)) { out.type = (v as string[]).find((t) => t !== 'null') ?? 'string'; continue; }
-    out[k] = sanitizeSchema(v);
-  }
-  if (out.type === 'object' && !out.properties) out.properties = {};
-  return out;
+/** Keep the MCP server's input schemas, minus the `$schema` marker; make sure each is an object schema. */
+function sanitizeSchema(schema: any): Tool['input_schema'] {
+  const { $schema: _drop, ...rest } = schema ?? {};
+  return { ...rest, type: 'object', properties: rest.properties ?? {} };
 }
 
 const sourceOf = (tool: string): ActivityEntry['source'] =>
@@ -147,8 +141,8 @@ function shortResult(x: unknown): string {
 }
 
 async function llmInvestigate(s: Session, finding: Finding, log: (e: Omit<ActivityEntry, 'at' | 'findingId'>) => void) {
-  const client = new OpenAI({ apiKey: process.env.LLM_API_KEY, baseURL: process.env.LLM_BASE_URL || 'https://api.groq.com/openai/v1' });
-  const models = [process.env.LLM_MODEL || 'openai/gpt-oss-120b', process.env.LLM_FALLBACK_MODEL || 'openai/gpt-oss-120b'].filter((m, i, a) => a.indexOf(m) === i);
+  const client = new Anthropic(); // reads ANTHROPIC_API_KEY
+  const model = agentModel();
   let mcp: FlagsmithMcp | null = null;
   if (process.env.FLAGSMITH_API_KEY) {
     try {
@@ -169,74 +163,73 @@ async function llmInvestigate(s: Session, finding: Finding, log: (e: Omit<Activi
     flags: s.scanner.flags.map((f) => ({ name: f.name, feature_id: f.featureId, kind: f.kind, values: f.options.map((o) => o.id), baseline: f.baseline, description: f.description })),
     flagsmith: { project_id: ctx.projectId, environment_api_key: ctx.discovery.environmentKey, environment: ctx.environmentName },
   };
-  const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
-    { role: 'system', content: SYSTEM },
+  const messages: Anthropic.Beta.BetaMessageParam[] = [
     { role: 'user', content: `Investigate this finding and propose a fix.\n\n${JSON.stringify(context, null, 1)}` },
   ];
+  // Server-side refusal fallback where the model supports it (not on Haiku).
+  const fallback = /^claude-(sonnet-5-5|opus-5|fable)/.test(model);
 
-  let model = models[0];
   log({ kind: 'model', source: 'model', summary: `Investigating with ${model}` });
   s.push({ type: 'agent-state', findingId: finding.id, state: 'running', model });
   for (let turn = 0; turn < 14; turn++) {
-    let res: OpenAI.Chat.Completions.ChatCompletion;
-    try {
-      res = await client.chat.completions.create({
-        model, messages, tools, tool_choice: 'auto', temperature: 0.2, max_tokens: 2048,
-        ...(/gpt-oss|qwen3/.test(model) ? { reasoning_effort: 'low' as const } : {}),
-      });
-    } catch (e: any) {
-      // Groq validates tool arguments server-side and rejects the whole turn; tell the model and let it retry.
-      if (/tool call validation|tool_use_failed|failed to call a function/i.test(String(e.message))) {
-        log({ kind: 'note', source: 'model', summary: `Model sent invalid tool arguments; asking it to retry (${String(e.message).slice(0, 140)})` });
-        messages.push({ role: 'user', content: `Your last tool call was rejected: ${String(e.message).slice(0, 400)}. Retry with arguments that match the tool schema exactly (ids such as project_pk and feature ids are integers, not strings).` });
-        continue;
-      }
-      const next = models[models.indexOf(model) + 1];
-      if (next && turn === 0) {
-        log({ kind: 'note', source: 'model', summary: `${model} unavailable (${String(e.message).slice(0, 120)}). Switching to ${next}.` });
-        model = next;
-        s.push({ type: 'agent-state', findingId: finding.id, state: 'running', model });
-        turn--;
-        continue;
-      }
-      throw e;
+    const res = await client.beta.messages.create({
+      model,
+      max_tokens: 16000,
+      system: SYSTEM,
+      tools,
+      messages,
+      thinking: { type: 'adaptive', display: 'summarized' }, // summaries are shown in the activity log
+      output_config: { effort: 'medium' },
+      cache_control: { type: 'ephemeral' }, // tools + system + earlier turns repeat every turn
+      ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
+    });
+    if (res.stop_reason === 'refusal') throw new Error(`The model declined (${res.stop_details?.category ?? 'no category'})`);
+    // Thinking blocks must go back unchanged, so append the whole content.
+    messages.push({ role: 'assistant', content: res.content });
+
+    for (const b of res.content) {
+      if (b.type === 'thinking' && b.thinking.trim()) log({ kind: 'model', source: 'model', summary: b.thinking.trim().slice(0, 400) });
+      if (b.type === 'text' && b.text.trim()) log({ kind: 'model', source: 'model', summary: b.text.trim().slice(0, 400) });
     }
-    const msg = res.choices[0].message;
-    messages.push(msg);
-    if (msg.content?.trim()) log({ kind: 'model', source: 'model', summary: msg.content.trim().slice(0, 400) });
-    const calls = msg.tool_calls ?? [];
+    if (res.stop_reason === 'pause_turn') continue;
+    const calls = res.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use');
     if (!calls.length) {
       messages.push({ role: 'user', content: 'Call propose_fix now with your best fix.' });
       continue;
     }
+
+    // All results for one assistant turn go back in a single user message.
+    const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
     for (const c of calls) {
-      let args: any = {};
-      try { args = JSON.parse(c.function.arguments || '{}'); } catch { /* empty */ }
-      const name = c.function.name;
+      const args: any = c.input ?? {};
+      const name = c.name;
       if (name === 'propose_fix') {
         try {
           const req = toRequest(args);
           const p = await createProposal(s, finding.id, req, String(args.explanation ?? ''), String(args.rationale ?? ''));
           log({ kind: 'proposal', source: 'model', tool: name, args, summary: `Proposed: ${p.title}. Waiting for a person to approve.` });
           s.push({ type: 'agent-state', findingId: finding.id, state: 'proposed', model });
-          return;
+          return; // the agent stops here; only a person's Approve can change Flagsmith
         } catch (e: any) {
           log({ kind: 'error', source: 'flagmatrix', tool: name, args, summary: `Rejected by FlagMatrix: ${e.message}` });
-          messages.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify({ error: e.message }) });
+          results.push({ type: 'tool_result', tool_use_id: c.id, content: JSON.stringify({ error: e.message }), is_error: true });
           continue;
         }
       }
       const t0 = Date.now();
       let result: unknown;
+      let isError = false;
       try {
         if (!impl[name]) throw new Error(`Unknown tool ${name}`);
         result = await impl[name](args);
       } catch (e: any) {
         result = { error: e.message };
+        isError = true;
       }
       log({ kind: 'tool', source: sourceOf(name), tool: name, args, summary: shortResult(result), ms: Date.now() - t0 });
-      messages.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(result).slice(0, 6000) });
+      results.push({ type: 'tool_result', tool_use_id: c.id, content: JSON.stringify(result).slice(0, 6000), is_error: isError });
     }
+    messages.push({ role: 'user', content: results });
   }
   throw new Error('The model did not propose a fix within its turn limit');
 }

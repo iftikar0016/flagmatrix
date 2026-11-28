@@ -80,7 +80,7 @@ Most combinations pass; the Studio shows all of them.
 
 ## Setup
 
-Requirements: Node 20+, a free Flagsmith account, and (optional) an OpenAI-compatible model API key with tool calling. Groq is the default.
+Requirements: Node 20+, a free Flagsmith account, and (optional) an Anthropic API key for the agent.
 
 ```bash
 git clone <this repo> && cd flagmatrix
@@ -95,8 +95,8 @@ Fill in `.env`:
 |---|---|
 | `FLAGSMITH_ENVIRONMENT_KEY` | Flagsmith → your project → environment settings → client-side environment key |
 | `FLAGSMITH_API_KEY` | Flagsmith → Organisation settings → API Keys (Management API key) |
-| `LLM_API_KEY` | e.g. a Groq key (optional; without it the built-in rules investigate) |
-| `LLM_MODEL` | any tool-calling model; falls back to `LLM_FALLBACK_MODEL` (default `openai/gpt-oss-120b`) if unavailable |
+| `ANTHROPIC_API_KEY` | console.anthropic.com (optional; without it the built-in rules investigate) |
+| `ANTHROPIC_MODEL` | `claude-sonnet-5-5` (default) or `claude-haiku-5-5` for a cheaper, faster agent |
 
 Create the demo flags, variants and segments in your environment:
 
@@ -138,7 +138,7 @@ A journey is a short JSON list of steps. See [journeys/demo-shop.json](journeys/
 
 ```
 studio/  React UI ──SSE──▶ server/  Express: scans, agent, approve/undo ──▶ Flagsmith Management API (writes only after Approve)
-                               │            └─ agent ──▶ Flagsmith MCP server (read-only tools) + Groq (OpenAI-compatible)
+                               │            └─ agent ──▶ Flagsmith MCP server (read-only tools) + Claude (Anthropic SDK)
                                ▼
                            engine/  Playwright runner, interception, pairwise, checks, isolation, live exposure ──▶ Flags API
                                │
