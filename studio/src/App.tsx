@@ -50,14 +50,14 @@ export default function App() {
         {scanId && (
           <nav className="tabs">
             <button className={`tab ${route.view === 'scan' ? 'on' : ''}`} onClick={() => nav({ view: 'scan', id: scanId })}>
-              <span className="lbl">Live scan</span>
+              <span className="lbl">Scan</span>
               <span className="count">{scan.runs.length}</span>
             </button>
             <button className={`tab ${route.view === 'findings' ? 'on' : ''}`} disabled={!nFindings} onClick={() => nav({ view: 'findings', id: scanId })}>
               <span className="lbl">Findings</span>
               <span className={`count ${nFindings ? 'red' : ''}`}>{nFindings}</span>
             </button>
-            {waiting > 0 && <span className="badge warn">{waiting} waiting for approval</span>}
+            {waiting > 0 && <span className="badge warn">{waiting} need{waiting === 1 ? 's' : ''} approval</span>}
           </nav>
         )}
         <div className="spacer" />

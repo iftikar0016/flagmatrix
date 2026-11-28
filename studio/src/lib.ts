@@ -57,6 +57,26 @@ export function bugRegion(run: RunResult, aspect: number): Box | null {
   return { x, y, width: w, height: h };
 }
 
+/** One status vocabulary for a finding, used by every badge in the Studio. */
+export function findingStatus(scan: ScanState, f: Finding): { cls: 'pass' | 'warn' | 'run' | 'fail' | 'plain'; short: string; long: string } {
+  const p = latestProposal(scan, f.id);
+  const agent = scan.agent[f.id];
+  switch (p?.status) {
+    case 'verified': return { cls: 'pass', short: 'fixed', long: 'Fixed · verified live' };
+    case 'proposed': return { cls: 'warn', short: 'needs approval', long: 'Fix needs your approval' };
+    case 'applying': return { cls: 'run', short: 'applying', long: 'Applying in Flagsmith' };
+    case 'rechecking': return { cls: 'run', short: 're-checking', long: 'Re-checking live' };
+    case 'undoing': return { cls: 'run', short: 'undoing', long: 'Undoing the change' };
+    case 'not_fixed': return { cls: 'fail', short: 'not fixed', long: 'Applied, still failing' };
+    case 'failed': return { cls: 'fail', short: 'apply failed', long: 'Apply failed' };
+  }
+  if (agent?.state === 'running') return { cls: 'run', short: 'investigating', long: `${prettyModel(agent.model) || 'Agent'} investigating` };
+  if (agent?.state === 'failed') return { cls: 'fail', short: 'agent stopped', long: 'Investigation stopped' };
+  if (p?.status === 'undone') return { cls: 'plain', short: 'undone', long: 'Fix undone' };
+  if (p?.status === 'dismissed') return { cls: 'plain', short: 'dismissed', long: 'Fix dismissed' };
+  return { cls: 'fail', short: 'open', long: 'Open' };
+}
+
 export const latestProposal = (scan: ScanState, fid: string) =>
   Object.values(scan.proposals).filter((p) => p.findingId === fid).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
 

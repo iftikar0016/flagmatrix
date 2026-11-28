@@ -65,8 +65,14 @@ export function useScan(id: string | null) {
     if (!id) return;
     dispatch({ type: 'reset', id });
     const es = new EventSource(`/api/scans/${id}/events`);
-    es.onopen = () => dispatch({ type: 'connected' });
+    // The server replays every event to each new connection, so a reconnect starts from a clean state.
+    es.onopen = () => { dispatch({ type: 'reset', id }); dispatch({ type: 'connected' }); };
     es.onmessage = (m) => dispatch(JSON.parse(m.data));
+    es.onerror = () => {
+      if (es.readyState === EventSource.CLOSED) {
+        dispatch({ type: 'error', message: 'This scan is not on the server any more (it was restarted). Start a new scan.' });
+      }
+    };
     return () => es.close();
   }, [id]);
   return state;

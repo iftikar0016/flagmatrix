@@ -182,6 +182,7 @@ export function Matrix({ scan, onCell }: { scan: ScanState; onCell: (c: { findin
           <span><i className="lg ok" />passes</span>
           <span><i className="lg suspect" />{done ? 'masked by another bug' : 'suspect'}</span>
           <span><i className="lg bad" />guilty pair</span>
+          {scan.findings.some((f) => latestProposal(scan, f.id)?.status === 'verified') && <span><i className="lg fixed" />fixed</span>}
         </div>
       </div>
     </div>

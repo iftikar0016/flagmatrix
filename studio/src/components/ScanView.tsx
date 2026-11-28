@@ -4,7 +4,7 @@ import { RunDrawer } from './RunDrawer';
 import { usedRules } from './Findings';
 import { Matrix, scannedFlags } from './Matrix';
 import { ShotView } from './Shot';
-import { bugRegion, headline, kindLabel, latestProposal, prettyModel, viewportsText } from '../lib';
+import { bugRegion, findingStatus, headline, kindLabel, latestProposal, viewportsText } from '../lib';
 
 const PHASES: { key: string; title: string; hint: string; match: (p: string) => boolean }[] = [
   { key: 'baseline', title: 'Baseline', hint: 'Today’s flags, as an anonymous visitor gets them.', match: (p) => p === 'baseline' },
@@ -41,16 +41,36 @@ export function ScanView({ scan, onFindings }: { scan: ScanState; onFindings: (i
   const plannedPairwise = Math.max(0, (scan.plan?.runs ?? 0) - nv - plannedSingles);
   const agentStates = scan.findings.map((f) => scan.agent[f.id]?.state);
   const agentDone = scan.findings.length > 0 && scan.findings.every((f) => latestProposal(scan, f.id) || scan.agent[f.id]?.state === 'failed');
+  const proposals = scan.findings.map((f) => latestProposal(scan, f.id)?.status);
+  const nFixed = proposals.filter((s) => s === 'verified').length;
+  const nWaiting = proposals.filter((s) => s === 'proposed').length;
+  const agentDetail = nFixed || nWaiting
+    ? [nFixed && `${nFixed} fixed`, nWaiting && `${nWaiting} need${nWaiting === 1 ? 's' : ''} approval`].filter(Boolean).join(' · ')
+    : agentDone ? 'fixes proposed' : '';
+  const scanning = !scan.summary && !scan.error;
+  const now = (x: boolean): StepState => (x && scanning ? 'now' : 'todo');
   const steps: { title: string; detail: string; state: StepState }[] = [
-    { title: 'Baseline', detail: `${count((p) => p === 'baseline')}/${nv}`, state: count((p) => p === 'baseline') >= nv ? 'done' : scan.plan ? 'now' : 'todo' },
-    { title: 'Each flag alone', detail: `${count((p) => p === 'single')}/${plannedSingles || '–'}`, state: plannedSingles && count((p) => p === 'single') >= plannedSingles ? 'done' : active((p) => p === 'single') ? 'now' : 'todo' },
-    { title: 'Pairwise', detail: `${count((p) => p === 'pairwise')}/${plannedPairwise || '–'}`, state: plannedPairwise && count((p) => p === 'pairwise') >= plannedPairwise ? 'done' : active((p) => p === 'pairwise') ? 'now' : 'todo' },
-    { title: 'Isolate', detail: scan.findings.length ? `${scan.findings.length} pair${scan.findings.length > 1 ? 's' : ''} found` : `${count((p) => p === 'isolate' || p === 'confirm')} runs`, state: scan.summary ? 'done' : active((p) => p === 'isolate' || p === 'confirm') ? 'now' : 'todo' },
-    { title: 'Agent', detail: agentDone ? 'fixes proposed' : agentStates.includes('running') ? 'investigating' : scan.summary && !scan.findings.length ? 'nothing to fix' : 'waits for findings', state: agentDone || (scan.summary && !scan.findings.length) ? 'done' : agentStates.includes('running') ? 'now' : 'todo' },
+    { title: 'Baseline', detail: `${count((p) => p === 'baseline')}/${nv}`, state: count((p) => p === 'baseline') >= nv ? 'done' : now(!!scan.plan) },
+    { title: 'Each flag alone', detail: `${count((p) => p === 'single')}/${plannedSingles || '–'}`, state: plannedSingles && count((p) => p === 'single') >= plannedSingles ? 'done' : now(active((p) => p === 'single')) },
+    { title: 'Pairwise', detail: `${count((p) => p === 'pairwise')}/${plannedPairwise || '–'}`, state: plannedPairwise && count((p) => p === 'pairwise') >= plannedPairwise ? 'done' : now(active((p) => p === 'pairwise')) },
+    { title: 'Isolate', detail: scan.findings.length ? `${scan.findings.length} pair${scan.findings.length > 1 ? 's' : ''} found` : scan.summary ? 'nothing to isolate' : `${count((p) => p === 'isolate' || p === 'confirm')} runs`, state: scan.summary ? 'done' : now(active((p) => p === 'isolate' || p === 'confirm')) },
+    { title: 'Agent', detail: agentDetail || (agentStates.includes('running') ? 'investigating' : scan.summary && !scan.findings.length ? 'nothing to fix' : 'waits for findings'), state: agentDone || (scan.summary && !scan.findings.length) ? 'done' : agentStates.includes('running') ? 'now' : 'todo' },
   ];
 
-  const scanning = !scan.summary && !scan.error;
   const host = scan.discovery ? new URL(scan.discovery.flagsApiBase).host : null;
+
+  if (scan.error && !scan.plan) {
+    return (
+      <main className="page scan">
+        <div className="stopped">
+          <div className="eyebrow-line"><span className="live-dot bad" />Stopped</div>
+          <h1 className="hero-num">The scan could not run.</h1>
+          <div className="err">{scan.error}</div>
+          <a className="btn btn-primary" href="#/">Start a new scan</a>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="page scan">
@@ -89,7 +109,7 @@ export function ScanView({ scan, onFindings }: { scan: ScanState; onFindings: (i
       </ol>
       <div className="ticker">
         {scanning && <span className="spin" />}
-        <span>{scan.error ?? (scan.summary ? `${scan.summary.runs} runs in ${(scan.summary.durationMs / 1000).toFixed(0)} s · ${scan.summary.eventsBlocked} analytics events blocked` : last ?? 'Starting')}</span>
+        <span>{scan.error ? 'The scan stopped before it finished.' : scan.summary ? `Scan: ${scan.summary.runs} runs in ${(scan.summary.durationMs / 1000).toFixed(0)} s${done > scan.summary.runs ? ` · ${done - scan.summary.runs} more by the agent and live re-checks` : ''}` : last ?? 'Starting'}</span>
       </div>
       {scan.error && <div className="err" style={{ marginBottom: 16 }}>{scan.error}</div>}
 
@@ -131,9 +151,9 @@ export function ScanView({ scan, onFindings }: { scan: ScanState; onFindings: (i
           <h3>All runs <span className="faint">{scan.runs.length}</span></h3>
           <span className="muted small">Click a run for its screenshots and flag values.</span>
           <span className="spacer" />
-          <div className="seg" role="tablist">
-            <button className={!detailed ? 'on' : ''} onClick={() => setDetailed(false)}>Compact</button>
-            <button className={detailed ? 'on' : ''} onClick={() => setDetailed(true)}>Screenshots</button>
+          <div className="seg" role="group" aria-label="Run view">
+            <button className={!detailed ? 'on' : ''} aria-pressed={!detailed} onClick={() => setDetailed(false)}>Compact</button>
+            <button className={detailed ? 'on' : ''} aria-pressed={detailed} onClick={() => setDetailed(true)}>Screenshots</button>
           </div>
         </div>
         {byPhase.map((ph) => (
@@ -197,18 +217,11 @@ function LivePanel({ scan, running }: { scan: ScanState; running: RunSpec[] }) {
 
 function FindingCard({ scan, f, onOpen }: { scan: ScanState; f: Finding; onOpen: () => void }) {
   const fail = scan.runs.find((r) => r.id === f.failRunId);
-  const p = latestProposal(scan, f.id);
-  const agent = scan.agent[f.id];
   const region = fail ? bugRegion(fail, 3 / 4) : null;
   const crash = fail && !fail.blocker?.blockerBox && fail.newSignals.some((s) => s.kind === 'pageerror' || s.kind === 'blank');
-  const status = p?.status === 'verified' ? { cls: 'pass', text: 'Fixed · verified live' }
-    : p?.status === 'proposed' ? { cls: 'warn', text: 'Fix ready for approval' }
-    : p && ['applying', 'rechecking'].includes(p.status) ? { cls: 'run', text: p.status === 'applying' ? 'Applying in Flagsmith' : 'Re-checking live' }
-    : agent?.state === 'running' ? { cls: 'run', text: `${prettyModel(agent.model) || 'Agent'} investigating` }
-    : p?.status === 'undone' ? { cls: 'plain', text: 'Fix undone' }
-    : { cls: 'fail', text: 'Open' };
+  const status = findingStatus(scan, f);
   return (
-    <button className={`fcard ${p?.status === 'verified' ? 'fixed' : ''}`} onClick={onOpen}>
+    <button className={`fcard ${status.cls === 'pass' ? 'fixed' : ''}`} onClick={onOpen}>
       <div className={`fcard-shot ${fail?.viewport ?? ''}`}>
         {fail && (crash ? (
           <div className="crash-thumb">
@@ -228,7 +241,7 @@ function FindingCard({ scan, f, onOpen }: { scan: ScanState; f: Finding; onOpen:
             <span key={k} className="row" style={{ gap: 4 }}>{i > 0 && <span className="plus">+</span>}<span className="chip red"><b>{k}</b>={v}</span></span>
           ))}
         </span>
-        <div className="row"><span className={`badge ${status.cls}`}>{status.text}</span><span className="spacer" /><span className="go">Review →</span></div>
+        <div className="row"><span className={`badge ${status.cls}`}>{status.long}</span><span className="spacer" /><span className="go">Review →</span></div>
       </div>
     </button>
   );
@@ -237,7 +250,7 @@ function FindingCard({ scan, f, onOpen }: { scan: ScanState; f: Finding; onOpen:
 function RunTile({ run, scan, onOpen }: { run: RunResult | RunSpec; scan: ScanState; onOpen: (r: RunResult) => void }) {
   const res = 'status' in run ? (run as RunResult) : null;
   const changed = changedFlags(run, scan.discovery);
-  const tip = `${run.live ? run.live.identity : run.label} · ${run.viewport}${changed.length ? `\n${changed.map(([k, v]) => `${k}=${v}`).join('\n')}` : ''}${res?.status === 'fail' ? `\n✕ ${res.newSignals[0]?.message ?? ''}` : ''}`;
+  const tip = `${run.live ? run.live.identity : run.label} · ${run.viewport}${changed.length ? `\n${changed.map(([k, v]) => `${k}=${v}`).join('\n')}` : ''}${res?.status === 'fail' ? `\n✕ ${res.newSignals[0]?.message ?? ''}` : res?.status === 'error' ? '\n! the run itself errored' : ''}`;
   return (
     <button className={`tile ${run.viewport} ${res ? res.status : 'running'}`} title={tip} onClick={() => res && onOpen(res)}>
       {res?.shot ? <img src={shotUrl(scan.id, res.shot)} alt="" loading="lazy" /> : <span className="skeleton" />}
@@ -259,7 +272,7 @@ function RunCard({ run, scan, onOpen }: { run: RunResult | RunSpec; scan: ScanSt
       <div className="card-body">
         <div className="card-title">
           <span title={run.live ? run.live.identity : run.label}>{run.live ? run.live.identity : run.label}</span>
-          {res ? <span className={`badge ${res.status === 'pass' ? 'pass' : 'fail'}`}>{res.status}</span> : <span className="badge run">running</span>}
+          {res ? <span className={`badge ${res.status === 'pass' ? 'pass' : res.status === 'error' ? 'warn' : 'fail'}`}>{res.status}</span> : <span className="badge run">running</span>}
         </div>
         <div className="card-chips">
           {run.live && res?.servedFlags

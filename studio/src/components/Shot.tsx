@@ -17,8 +17,8 @@ export function Boxes({ run, label = true, only }: { run: RunResult; label?: boo
           <rect className="blocker-fill" x={b.blockerBox.x + 2} y={b.blockerBox.y + 2} width={b.blockerBox.width - 4} height={b.blockerBox.height - 4} fill="rgba(255,77,94,0.18)" stroke="#ff4d5e" strokeWidth={m ? 3 : 5} rx="10" />
           {label && (
             <g transform={`translate(${b.blockerBox.x + (m ? 10 : 14)}, ${Math.max(m ? 26 : 34, b.blockerBox.y - 8)})`}>
-              <rect x="-2" y={m ? -20 : -30} width={m ? 118 : 172} height={m ? 26 : 38} rx="6" fill="#ff4d5e" />
-              <text x="7" y={m ? -2 : -5} fill="#fff" fontSize={m ? 13.5 : 20} fontFamily="Geist, sans-serif" fontWeight="600">covers the target</text>
+              <rect x="-2" y={m ? -20 : -30} width={m ? 136 : 196} height={m ? 26 : 38} rx="6" fill="#ff4d5e" />
+              <text x="7" y={m ? -2 : -5} fill="#fff" fontSize={m ? 13.5 : 20} fontFamily="Geist, sans-serif" fontWeight="600" textLength={m ? 118 : 172} lengthAdjust="spacingAndGlyphs">covers the target</text>
             </g>
           )}
         </>

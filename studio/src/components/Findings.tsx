@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { api, shotUrl, type ActivityEntry, type Exposure, type Finding, type Proposal, type RunResult, type ScanState } from '../store';
 import { ShotView } from './Shot';
-import { bugRegion, headline, kindLabel, latestProposal, prettyModel, shotAt, singleRun, viewportsText } from '../lib';
+import { bugRegion, findingStatus, headline, kindLabel, latestProposal, prettyModel, shotAt, singleRun, viewportsText } from '../lib';
 import { RunDrawer } from './RunDrawer';
 
 export function Findings({ scan, selected, onSelect }: { scan: ScanState; selected?: string; onSelect: (id: string) => void }) {
@@ -13,13 +13,14 @@ export function Findings({ scan, selected, onSelect }: { scan: ScanState; select
         <aside className="finding-list">
           <p className="section-label">Cross-flag bugs</p>
           {scan.findings.map((f) => {
-            const p = latestProposal(scan, f.id);
             const fail = scan.runs.find((r) => r.id === f.failRunId);
+            const st = findingStatus(scan, f);
             return (
               <button key={f.id} className={`finding-item ${f.id === finding.id ? 'on' : ''}`} onClick={() => onSelect(f.id)}>
-                <div className="row"><span className="fid">{f.id}</span><span className="tiny muted">{viewportsText(f.viewports)}</span><span className="spacer" />{usedRules(scan, f.id) && <span className="badge warn" title="Proposed by built-in rules, not the model">rules</span>}<StatusBadge scan={scan} f={f} p={p} /></div>
+                <div className="row"><span className="fid">{f.id}</span><span className="spacer" />{usedRules(scan, f.id) && <span className="badge warn" title="Proposed by built-in rules, not the model">rules</span>}<span className={`badge ${st.cls}`}>{st.short}</span></div>
                 <div className="fi-title">{headline(f, fail)}</div>
                 <Pair guilty={f.guilty} />
+                <div className="tiny muted">{viewportsText(f.viewports)} · {kindLabel(f.signalKind)}</div>
               </button>
             );
           })}
@@ -28,15 +29,6 @@ export function Findings({ scan, selected, onSelect }: { scan: ScanState; select
       </div>
     </main>
   );
-}
-
-function StatusBadge({ scan, f, p }: { scan: ScanState; f: Finding; p?: Proposal }) {
-  if (p?.status === 'verified') return <span className="badge pass">fixed</span>;
-  if (p?.status === 'proposed') return <span className="badge warn">approve?</span>;
-  if (p && ['applying', 'rechecking', 'undoing'].includes(p.status)) return <span className="badge run">{p.status}</span>;
-  if (scan.agent[f.id]?.state === 'running') return <span className="badge run">investigating</span>;
-  if (p?.status === 'undone') return <span className="badge plain">undone</span>;
-  return <span className="badge fail">open</span>;
 }
 
 function Pair({ guilty, big }: { guilty: Record<string, string>; big?: boolean }) {
@@ -83,7 +75,7 @@ function FindingDetail({ scan, finding }: { scan: ScanState; finding: Finding })
           )}
         </header>
 
-        {fail && <Equation scan={scan} finding={finding} fail={fail} onOpen={setDrawer} />}
+        {fail && Object.keys(finding.guilty).length > 1 && <Equation scan={scan} finding={finding} fail={fail} onOpen={setDrawer} />}
         {fail && base && (mobile ? (
           <div className="proof">
             <BeforeAfter scan={scan} base={base} fail={fail} onOpen={setDrawer} />
@@ -128,7 +120,7 @@ function FindingDetail({ scan, finding }: { scan: ScanState; finding: Finding })
 function Equation({ scan, finding, fail, onOpen }: { scan: ScanState; finding: Finding; fail: RunResult; onOpen: (r: RunResult) => void }) {
   const step = fail.shotStep;
   const mobile = fail.viewport === 'mobile';
-  const region = bugRegion(fail, mobile ? 4 / 3 : 16 / 10);
+  const region = bugRegion(fail, mobile ? 4 / 3 : 16 / 10) ?? (mobile ? { x: 0, y: 0, width: 390, height: 520 } : null);
   const singles = Object.entries(finding.guilty).map(([k, v]) => ({ k, v, run: singleRun(scan, fail.viewport, k, v) }));
   const crash = !fail.blocker?.blockerBox && fail.newSignals.some((s) => s.kind === 'pageerror' || s.kind === 'blank');
   const failMsg = fail.newSignals.find((s) => s.kind === 'pageerror')?.message ?? fail.newSignals[0]?.message;
@@ -137,16 +129,16 @@ function Equation({ scan, finding, fail, onOpen }: { scan: ScanState; finding: F
       {singles.map((s, i) => (
         <Fragment key={s.k}>
           {i > 0 && <span className="op">+</span>}
-          <figure className="eq-tile ok" onClick={() => s.run && onOpen(s.run)}>
+          <figure className={`eq-tile ${s.run?.status === 'pass' ? 'ok' : s.run ? 'bad' : 'none'}`} onClick={() => s.run && onOpen(s.run)}>
             <figcaption><span className="chip"><b>{s.k}</b>={s.v}</span><span className="eq-alone">alone</span></figcaption>
-            {s.run ? <ShotView src={shotUrl(scan.id, shotAt(s.run, step))} viewport={fail.viewport} region={region} /> : <div className="shotview missing">not run</div>}
-            <div className="eq-res ok">✓ {s.run?.status === 'pass' ? 'journey completes' : s.run ? 'fails on its own' : 'not run'}</div>
+            {s.run ? <ShotView src={shotUrl(scan.id, shotAt(s.run, step))} viewport={fail.viewport} region={region} /> : <div className="shotview missing">no single-flag run</div>}
+            <div className={`eq-res ${s.run?.status === 'pass' ? 'ok' : s.run ? 'bad' : 'none'}`}>{s.run?.status === 'pass' ? '✓ journey completes' : s.run ? '✕ fails on its own too' : 'not run'}</div>
           </figure>
         </Fragment>
       ))}
       <span className="op eq">=</span>
       <figure className="eq-tile bad" onClick={() => onOpen(fail)}>
-        <figcaption><span className="chip red">both together</span></figcaption>
+        <figcaption><span className="chip red">{singles.length === 2 ? 'both together' : 'all together'}</span></figcaption>
         <ShotView src={shotUrl(scan.id, fail.shot)} viewport={fail.viewport} region={region} boxes={fail}>
           {crash && <div className="crash sm"><b>{fail.newSignals.some((x) => x.kind === 'blank') ? 'Blank page' : 'Error'}</b><code>{failMsg}</code></div>}
         </ShotView>
@@ -180,7 +172,6 @@ function BeforeAfter({ scan, base, fail, onOpen }: { scan: ScanState; base: RunR
     <div className="panel ba-panel">
       <div className="panel-head">
         <h3>Before and after</h3>
-        <span className="muted small">Drag the handle</span>
         <span className="spacer" />
         <button className="btn btn-ghost btn-sm" onClick={() => onOpen(fail)}>Open run</button>
       </div>
@@ -197,6 +188,17 @@ function BeforeAfter({ scan, base, fail, onOpen }: { scan: ScanState; base: RunR
           <div
             ref={ref}
             className="ba"
+            role="slider"
+            tabIndex={0}
+            aria-label="Compare today’s flags (left) with the guilty pair (right)"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(pos)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setPos((p) => Math.max(0, Math.min(100, p + (e.key === 'ArrowLeft' ? -5 : 5)))); }
+              if (e.key === 'Home') setPos(0);
+              if (e.key === 'End') setPos(100);
+            }}
             onPointerDown={(e) => { drag.current = true; move(e.clientX); }}
             onPointerMove={(e) => drag.current && move(e.clientX)}
           >
@@ -215,6 +217,7 @@ function BeforeAfter({ scan, base, fail, onOpen }: { scan: ScanState; base: RunR
           </div>
         </div>
         <div className="ba-legend">
+          <span className="faint">Drag the handle, or focus it and use ← →.</span>
           {fail.blocker?.blockerBox && <span><i style={{ background: '#ff4d5e' }} />{fail.blocker.blocker}</span>}
           {fail.blocker?.targetBox && <span><i className="dashed" />{fail.blocker.target}</span>}
           {!fail.blocker?.blockerBox && fail.newSignals.slice(0, 1).map((s) => <span key={s.key}><i style={{ background: '#ff4d5e' }} />{s.message.slice(0, 140)}</span>)}
@@ -356,7 +359,7 @@ function Exposures({ exp, proposal }: { exp?: { before?: Exposure[]; after?: Exp
   const sampled = exp.before.reduce((n, e) => n + e.sampled, 0);
   const now = after ? total(after) : total(exp.before);
   return (
-    <div className={`panel expo ${after ? (now ? 'bad' : 'good') : now ? 'bad' : 'good'}`}>
+    <div className={`panel expo ${now ? 'bad' : 'good'}`}>
       <div className="panel-head">
         <h3>Who is affected right now</h3>
         <span className="spacer" />
@@ -436,15 +439,15 @@ function ActivityLog({ entries, running }: { entries: ActivityEntry[]; running: 
 
 function Approval({ scan, finding, proposal, agentState, onOpen }: { scan: ScanState; finding: Finding; proposal?: Proposal; agentState?: string; onOpen: (r: RunResult) => void }) {
   const [busy, setBusy] = useState(false);
-  const act = async (what: 'approve' | 'dismiss' | 'undo') => {
-    if (!proposal) return;
-    setBusy(true);
-    try { await api(`/scans/${scan.id}/proposals/${proposal.id}/${what}`, {}); } catch (e: any) { alert(e.message); } finally { setBusy(false); }
+  const [error, setError] = useState<string | null>(null);
+  const call = async (path: string) => {
+    setBusy(true); setError(null);
+    try { await api(path, {}); } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   };
-  const ask = async () => {
-    setBusy(true);
-    try { await api(`/scans/${scan.id}/findings/${finding.id}/investigate`, {}); } finally { setBusy(false); }
-  };
+  const act = (what: 'approve' | 'dismiss' | 'undo') => proposal && call(`/scans/${scan.id}/proposals/${proposal.id}/${what}`);
+  const ask = () => call(`/scans/${scan.id}/findings/${finding.id}/investigate`);
+  const status = findingStatus(scan, finding);
+  const errorBox = error && <div className="err" style={{ margin: '0 16px 14px' }}>{error}</div>;
 
   if (!proposal || proposal.status === 'dismissed') {
     return (
@@ -454,6 +457,7 @@ function Approval({ scan, finding, proposal, agentState, onOpen }: { scan: ScanS
           <h3>{agentState === 'running' ? 'The agent is investigating…' : proposal?.status === 'dismissed' ? 'Dismissed. Nothing was changed.' : 'No proposal yet'}</h3>
           <div className="muted small">The agent reads Flagsmith and re-runs the app, then stops here with one proposed change.</div>
         </div>
+        {errorBox}
         {agentState !== 'running' && (
           <div className="approval-actions"><button className="btn" disabled={busy} onClick={ask}>{proposal ? 'Ask the agent again' : 'Investigate'}</button></div>
         )}
@@ -476,10 +480,7 @@ function Approval({ scan, finding, proposal, agentState, onOpen }: { scan: ScanS
         <div className="row">
           <span className="section-label" style={{ margin: 0 }}>Proposed change</span>
           <span className="spacer" />
-          {st === 'proposed' && <span className="badge warn">waiting for you</span>}
-          {st === 'verified' && <span className="badge pass">verified fixed</span>}
-          {st === 'undone' && <span className="badge plain">undone</span>}
-          {(st === 'failed' || st === 'not_fixed') && <span className="badge fail">{st.replace('_', ' ')}</span>}
+          <span className={`badge ${status.cls}`}>{st === 'verified' ? 'verified fixed' : status.short}</span>
         </div>
         <h3>{proposal.title}</h3>
         {proposal.rationale && <div className="muted small">{proposal.rationale}</div>}
@@ -506,6 +507,7 @@ function Approval({ scan, finding, proposal, agentState, onOpen }: { scan: ScanS
             <button className="btn btn-approve" disabled={busy} onClick={() => act('approve')}>Approve and apply</button>
             <button className="btn" disabled={busy} onClick={() => act('dismiss')}>Dismiss</button>
           </div>
+          {errorBox}
         </>
       ) : (
         <>
@@ -534,6 +536,7 @@ function Approval({ scan, finding, proposal, agentState, onOpen }: { scan: ScanS
             )}
             {st === 'undone' && <button className="btn" disabled={busy} onClick={ask}>Ask the agent again</button>}
           </div>
+          {errorBox}
         </>
       )}
     </div>

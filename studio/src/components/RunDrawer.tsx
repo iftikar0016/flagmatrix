@@ -1,8 +1,14 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { shotUrl, type RunResult, type ScanState } from '../store';
 import { ShotView } from './Shot';
 
 export function RunDrawer({ run, scan, onClose }: { run: RunResult; scan: ScanState; onClose: () => void }) {
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    close.current?.focus();
+    return () => prev?.focus?.();
+  }, []);
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', k);
@@ -12,12 +18,12 @@ export function RunDrawer({ run, scan, onClose }: { run: RunResult; scan: ScanSt
   return (
     <>
       <div className="drawer-back" onClick={onClose} />
-      <aside className="drawer" role="dialog" aria-label="Run details">
+      <aside className="drawer" role="dialog" aria-modal="true" aria-label="Run details">
         <div className="drawer-head">
-          <span className={`badge ${run.status === 'pass' ? 'pass' : 'fail'}`}>{run.status}</span>
+          <span className={`badge ${run.status === 'pass' ? 'pass' : run.status === 'error' ? 'warn' : 'fail'}`}>{run.status}</span>
           <div className="grow" style={{ fontWeight: 600 }}>{run.label}</div>
           <span className="chip">{run.viewport}</span>{run.live && <span className="chip accent">live</span>}
-          <button className="icon-btn" onClick={onClose} aria-label="Close">✕</button>
+          <button ref={close} className="icon-btn" onClick={onClose} aria-label="Close">✕</button>
         </div>
         <div className="drawer-body">
           {run.shot && (

@@ -47,6 +47,8 @@ export function Start({ onStarted }: { onStarted: (id: string) => void }) {
 
   const scan = async () => {
     if (!journey && !pageOnly) return setError('The journey is not valid JSON.');
+    if (!viewports.desktop && !viewports.mobile) return setError('Pick at least one viewport.');
+    if (flags && flags.length - excluded.size < 2) return setError('Pick at least two flags: FlagMatrix tests flags together.');
     setBusy('scan'); setError(null);
     try {
       const vps = Object.entries(viewports).filter(([, v]) => v).map(([k]) => k);
