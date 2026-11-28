@@ -83,7 +83,7 @@ Most combinations pass; the Studio shows all of them.
 Requirements: Node 20+, a free Flagsmith account, and (optional) an Anthropic API key for the agent.
 
 ```bash
-git clone <this repo> && cd flagmatrix
+git clone https://github.com/iftikar0016/flagmatrix.git && cd flagmatrix
 npm install
 npx playwright install chromium
 cp .env.example .env
