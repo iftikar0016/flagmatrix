@@ -21,3 +21,7 @@ playwright-report/
 Thumbs.db
 .vscode/
 .idea/
+
+# Private planning notes (kept locally, not published)
+FLAGMATRIX_PLAN.md
+RESEARCH.md
