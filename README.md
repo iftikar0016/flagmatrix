@@ -6,6 +6,10 @@ FlagMatrix finds the bugs that only appear when two Flagsmith feature flags are 
 
 Built for Toggle Wars, the Flagsmith hackathon, **Track 02: AI Agents and Feature Flags**.
 
+**▶ Demo video (2:31): https://youtu.be/xHmFdvSSZd8**
+
+[![FlagMatrix demo video: each flag passes, together they break checkout](docs/video-thumbnail.png)](https://youtu.be/xHmFdvSSZd8)
+
 ![A finding: each flag passes alone, together they block checkout on mobile; 12 of 20 live users are affected and the fix waits for approval](docs/findings-proposal.png)
 
 ## Why
